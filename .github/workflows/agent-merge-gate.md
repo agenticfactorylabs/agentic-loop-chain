@@ -1,5 +1,5 @@
 ---
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/agent-merge-gate.md. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-merge-gate.md. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   VERIFY_COMMANDS: "pnpm install --frozen-lockfile && pnpm run build && pnpm run test"
   REPO_RULES: "Install with the lockfile frozen; an install that resolves a different tree is not reproducing the change under review. Run scripts through pnpm rather than npx, or a second package manager's lockfile appears in the diff."
@@ -821,6 +821,9 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           pr-number: ${{ needs.subject.outputs.pr }}
           head-sha: ${{ needs.subject.outputs.head_sha }}
+      # A workstream piece the gate would merge waits for its partners (feature 013 T025, FR-010):
+      # the hold step tells decide-gate-actions.sh through WORKSTREAM_HELD, so no unguarded line
+      # names a step a repository outside a workstream does not have.
       - name: Decide whether to merge or arm
         id: forge
         env:
