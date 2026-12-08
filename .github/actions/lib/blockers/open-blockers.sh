@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/lib/blockers/open-blockers.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/blockers/open-blockers.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The blockers of an issue that have not landed yet, as `#M #N` on one line (empty when none),
 # FR-151. Reads the issue body on stdin; its blockers are what list-blockers.sh finds.
@@ -16,7 +16,7 @@
 # caller never reads "no blockers" from a parser that did not run.
 #
 # Environment: GH_TOKEN, REPO (else GITHUB_REPOSITORY), BASE_BRANCH (empty: only a closed
-# issue has landed).
+# issue has landed); for a workstream piece, WORKSTREAMS_JSON and WORKSTREAM_TOKEN (below).
 set -euo pipefail
 # shellcheck source=SCRIPTDIR/../markers/markers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../markers/markers.sh"
@@ -24,7 +24,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../markers/markers.sh"
 repo="${REPO:-${GITHUB_REPOSITORY:?REPO or GITHUB_REPOSITORY is required}}"
 base="${BASE_BRANCH:-}"
 
-blockers=$(bash "$(dirname "${BASH_SOURCE[0]}")/list-blockers.sh")
+body="$(cat)"
+blockers=$(bash "$(dirname "${BASH_SOURCE[0]}")/list-blockers.sh" <<<"$body")
 
 merged=""
 merged_read=false
@@ -42,4 +43,31 @@ for blocker in $blockers; do
   grep -qx "$blocker" <<<"$merged" && continue
   open="${open} #${blocker}"
 done
+# Pieces in other members this issue waits on (feature 013 T014, FR-009): `<!-- workstream-depends-on:
+# OWNER/NAME#N -->`. One has landed when its issue is closed, or when a pull request carrying its
+# `implement-issue` marker has merged into that member's first stage (WORKSTREAMS_JSON). Read with
+# WORKSTREAM_TOKEN, which reaches the members; without it, or unreadable, it is open.
+if [ -n "${WORKSTREAMS_JSON:-}" ]; then
+  while IFS= read -r reference; do
+    reference="${reference%$'\r'}"
+    [ -n "$reference" ] || continue
+    member="${reference%#*}"
+    number="${reference##*#}"
+    stage="$(jq -r --arg member "$member" '[.[].members[] | select((.repository | ascii_downcase) == ($member | ascii_downcase)) | .firstStage] | first // ""' <<<"$WORKSTREAMS_JSON" | tr -d '\r')"
+    landed=false
+    if [ -n "${WORKSTREAM_TOKEN:-}" ]; then
+      state=$(GH_TOKEN="$WORKSTREAM_TOKEN" gh issue view "$number" --repo "$member" --json state --jq .state 2>/dev/null || echo UNKNOWN)
+      if [ "$state" = "CLOSED" ]; then
+        landed=true
+      elif [ -n "$stage" ]; then
+        if GH_TOKEN="$WORKSTREAM_TOKEN" gh api "repos/$member/pulls?state=closed&base=$stage&per_page=100" --paginate \
+            --jq "${MARKERS_JQ} .[] | select(.merged_at != null) | (.body // \"\") | marker_values(\"implement-issue\")" 2>/dev/null \
+            | tr -d '\r' | grep -cx "$number" >/dev/null; then
+          landed=true
+        fi
+      fi
+    fi
+    [ "$landed" = true ] || open="${open} ${reference}"
+  done < <(marker_values workstream-depends-on <<<"$body")
+fi
 printf '%s\n' "${open# }"

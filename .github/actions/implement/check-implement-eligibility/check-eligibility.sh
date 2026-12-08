@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/implement/check-implement-eligibility/check-eligibility.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/implement/check-implement-eligibility/check-eligibility.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Is this issue one implement should start on now? Writes `eligible=true|false` to
 # GITHUB_OUTPUT, and `blocked_by=#M #N` when open blockers are why it is not.
@@ -8,7 +8,9 @@
 # names as `Blocked by #M` is still open (feature 007 X12).
 #
 # Environment: GH_TOKEN, ISSUE_NUMBER, GITHUB_REPOSITORY, GITHUB_OUTPUT, BASE_BRANCH, FUTURE_LABEL
-# (the profile's `labels.future`; a profile may rename it, so the word is never matched literally).
+# (the profile's `labels.future`; a profile may rename it, so the word is never matched literally),
+# WORKSTREAM_HOME (the workstreams this repository is the home of, comma-separated; absent or
+# empty everywhere else).
 
 set -euo pipefail
 
@@ -33,11 +35,26 @@ if jq -e --arg label "$future_label" 'index($label)' >/dev/null <<<"$labels"; th
   exit 0
 fi
 
+body=$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""')
+
+# At a workstream's home, an issue that is not a piece is a ticket: refine plans it into pieces
+# in the members, and nothing implements it (feature 013 FR-007, T013). A piece carries its
+# ticket's reference, `<!-- workstream-ticket: OWNER/NAME#N -->`.
+if [ -n "${WORKSTREAM_HOME:-}" ]; then
+  # shellcheck source=SCRIPTDIR/../../lib/markers/markers.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/../../lib/markers/markers.sh"
+  if ! marker_values workstream-ticket <<<"$body" | grep -c '#' >/dev/null; then
+    echo "eligible=false" >> "$GITHUB_OUTPUT"
+    echo "ticket=true" >> "$GITHUB_OUTPUT"
+    echo "::notice::Issue #$ISSUE_NUMBER is a ticket of ${WORKSTREAM_HOME}: refine plans it into pieces in the members, and it is never implemented here."
+    exit 0
+  fi
+fi
+
 # Refine writes `Blocked by #M` when order genuinely matters (feature 007 X12). Nothing read
 # it, so a child could be implemented before the sibling it builds on had landed. A blocker
 # counts until it has landed: closed, or merged into BASE_BRANCH (FR-151). One that cannot be
 # read counts as open.
-body=$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""')
 # Assigned first, so a parser that cannot run stops the check rather than reading no blockers.
 open_blockers=$(bash "$(dirname "${BASH_SOURCE[0]}")/../../lib/blockers/open-blockers.sh" <<<"$body")
 if [ -n "$open_blockers" ]; then

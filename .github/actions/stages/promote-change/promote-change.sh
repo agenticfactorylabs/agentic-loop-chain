@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/stages/promote-change/promote-change.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/promote-change/promote-change.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Move the changes that are ready one stage along the chain (FR-031).
 #
@@ -358,7 +358,7 @@ issues_behind() {
 # promotion is never replaced on a guess.
 required_check_failed_at() {
   local sha="$1" conclusion
-  [ -n "${REQUIRED_CHECK:-}" ] && [ -n "$sha" ] || { echo false; return; }
+  if [ -z "${REQUIRED_CHECK:-}" ] || [ -z "$sha" ]; then echo false; return; fi
   conclusion="$(gh api "repos/${REPO}/commits/${sha}/check-runs?per_page=100" \
     --jq "[.check_runs[] | select(.name == \"${REQUIRED_CHECK}\")] | sort_by(.started_at) | last | .conclusion // \"\"" 2>/dev/null)" ||
     { echo false; return; }
