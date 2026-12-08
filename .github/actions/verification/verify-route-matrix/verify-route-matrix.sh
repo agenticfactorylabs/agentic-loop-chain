@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 # Exercise the router's real classifier. This sources classify-route.sh rather than
 # restating it, so a change to the route table cannot pass here by being copied twice.
 #
@@ -1737,8 +1737,9 @@ fi
 DIGEST_OK=1
 BELT_BLOCK="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  belt:$/,/^  [a-z][a-z0-9-]*:$/p')"
 DIGEST_SCRIPT="${HERE}/../../belt/loop-digest/loop-digest.sh"
-[ -f "$DIGEST_SCRIPT" ] && [ -f "${HERE}/../../belt/loop-digest/action.yml" ] ||
-  { DIGEST_OK=0; echo "FAIL: the loop digest's action is not installed (009 FR-022)" >&2; }
+if [ ! -f "$DIGEST_SCRIPT" ] || [ ! -f "${HERE}/../../belt/loop-digest/action.yml" ]; then
+  DIGEST_OK=0; echo "FAIL: the loop digest's action is not installed (009 FR-022)" >&2
+fi
 if tr -d '\r' <"$ROUTER_YML" | grep_q 'uses: ./.github/actions/belt/loop-digest'; then
   grep -q 'uses: ./.github/actions/belt/loop-digest' <<<"$BELT_BLOCK" ||
     { DIGEST_OK=0; echo "FAIL: the loop digest runs outside the belt (009 FR-022)" >&2; }

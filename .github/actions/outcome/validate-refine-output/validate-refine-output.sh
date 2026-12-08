@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/outcome/validate-refine-output/validate-refine-output.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
-# Print the deterministic Refine outcome: complete, split, questions, or invalid.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/validate-refine-output/validate-refine-output.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Print the deterministic Refine outcome: complete, split, workstream, questions, or invalid.
 
 set -euo pipefail
+
+# shellcheck source=SCRIPTDIR/../../lib/markers/markers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/markers/markers.sh"
 
 output_file="$1"
 marker="$2"
@@ -14,7 +17,7 @@ if [ ! -f "$output_file" ] || ! jq -e '.items | arrays' "$output_file" >/dev/nul
   exit 0
 fi
 
-jq -r --arg marker "$marker" --arg prefix "$comment_prefix" --arg issue "$issue_number" '
+jq -r --arg marker "$marker" --arg prefix "$comment_prefix" --arg issue "$issue_number" "${MARKERS_JQ}"'
   def has_replacement_body:
     any(.items[]; .type == "update_issue" and
       (.item_number == null or (.item_number | tostring) == $issue) and
@@ -56,12 +59,20 @@ jq -r --arg marker "$marker" --arg prefix "$comment_prefix" --arg issue "$issue_
       (.body | split($marker) | join("") | split($prefix) | join("") |
         gsub("<[^>]*>"; "") | test("[[:alnum:]]")));
 
+  # A workstream ticket is planned, not refined in place: one comment carrying the plan block,
+  # which a deterministic job turns into pieces in the members (feature 013 T012).
+  def has_workstream_plan:
+    any(.items[]; .type == "add_comment" and
+      (.item_number == null or (.item_number | tostring) == $issue) and
+      (.body | type == "string") and (.body | marker_present("workstream-plan")));
+
   # Order matters: a run that wrote children is a split even though it also replaced the
   # parent body, and a lone child with no parent update is an incomplete split, not a
   # complete refinement.
   if child_count >= 2 and has_replacement_body and has_only_source_items then "split"
   elif child_count > 0 then "invalid"
   elif has_replacement_body and has_only_source_items then "complete"
+  elif has_workstream_plan and (has_update | not) and has_only_source_items then "workstream"
   elif has_clarification and (has_update | not) and has_only_source_items then "questions"
   else "invalid"
   end

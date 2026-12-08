@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/stages/update-changelog/fold-target-changelog.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/update-changelog/fold-target-changelog.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Fold the target stage's changelog into a snapshot promotion head (env-promotion), so the
 # promotion pull request does not conflict on it.
@@ -42,7 +42,7 @@ changed="$(git diff --name-only "$base" "$TARGET_REF")"
 [ -n "$changed" ] || exit 0
 missing=""
 while IFS= read -r file; do
-  [ -n "$file" ] && [ "$file" != "$path" ] || continue
+  if [ -z "$file" ] || [ "$file" = "$path" ]; then continue; fi
   git diff --quiet HEAD "$TARGET_REF" -- "$file" || missing="${missing} ${file}"
 done <<<"$changed"
 if [ -n "$missing" ]; then
