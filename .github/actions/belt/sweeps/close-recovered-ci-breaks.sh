@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/belt/sweeps/close-recovered-ci-breaks.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/sweeps/close-recovered-ci-breaks.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The belt's sweep for CI breaks that are over: an open ci-break issue whose branch has passed CI
 # since the run it was opened for. Nothing closed one before: the issue's own pull request closes
@@ -31,7 +31,7 @@ gh api "repos/${REPO}/issues?state=open&per_page=100" --paginate \
     # jq on a Windows runner ends its lines with a carriage return.
     stage="${stage%$'\r'}"
     run_id="${run_id%$'\r'}"
-    [ -n "$issue" ] && [ -n "$run_id" ] || continue
+    if [ -z "$issue" ] || [ -z "$run_id" ]; then continue; fi
 
     # The run the issue was opened for, re-read for its workflow, branch and event.
     if ! failed="$(gh api "repos/${REPO}/actions/runs/${run_id}" \
@@ -40,7 +40,7 @@ gh api "repos/${REPO}/issues?state=open&per_page=100" --paginate \
       continue
     fi
     IFS=$'\x1f' read -r workflow_id head_branch event <<<"${failed%$'\r'}"
-    [ -n "$workflow_id" ] && [ -n "$head_branch" ] || continue
+    if [ -z "$workflow_id" ] || [ -z "$head_branch" ]; then continue; fi
 
     newest_green() {
       local answer id conclusion url
@@ -80,7 +80,7 @@ gh api "repos/${REPO}/issues?state=open&per_page=100" --paginate \
       view="$(gh api "repos/${REPO}/pulls/${pr}" \
         --jq "${MARKERS_JQ} [.state, (.user.login // \"\"), ((.body // \"\") | marker_has(\"implement-issue\"; \"${issue}\"))] | @tsv" 2>/dev/null)" || continue
       IFS=$'\t' read -r pr_state pr_author pr_names <<<"${view%$'\r'}"
-      [ "$pr_state" = open ] && [ "$pr_author" = "${BOT_LOGIN:-}" ] && [ "$pr_names" = true ] || continue
+      if [ "$pr_state" != open ] || [ "$pr_author" != "${BOT_LOGIN:-}" ] || [ "$pr_names" != true ]; then continue; fi
       gh api "repos/${REPO}/issues/${pr}/comments" \
         -f body="#${issue} is closed: CI on \`${head_branch}\` passed in [run ${latest_id}](${latest_url}) without this change, so there is nothing left for it to fix. Closing it; the branch is kept." >/dev/null
       gh api --method PATCH "repos/${REPO}/pulls/${pr}" -f state=closed >/dev/null
