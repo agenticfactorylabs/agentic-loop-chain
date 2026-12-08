@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/gate/merge-gate/decide-gate-actions.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/merge-gate/decide-gate-actions.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # What the merge gate's conclude job does with a verdict, decided in one place (FR-175).
 #
@@ -26,6 +26,8 @@
 #   ARMED            `true` when auto-merge was armed
 #   MERGE_OUTCOME    the outcome of the merge step
 #   APPLY_OUTCOME    the outcome of the step that applies the agent's output
+#   WORKSTREAM_HELD  `true` when a workstream piece waits for its partners (feature 013 FR-011):
+#                    the verdict stands, nothing merges or arms, and the home merges it later
 # Outputs: one `<action>=true|false` per action below, and record_outcome, record_reason and
 # record_detail for the run's outcome line.
 
@@ -39,7 +41,7 @@ decide_gate_actions() {
   local outcome="${OUTCOME:-}" auto="${AUTO_MERGE:-}" promotion="${PROMOTION:-}" mode="${GATE_MODE:-}"
   local method="${MERGE_METHOD:-}" request="${REQUEST_OUTCOME:-}" mergeable="${MERGEABLE:-}"
   local deferrable="${DEFERRABLE:-}" armed="${ARMED:-}" merged="${MERGE_OUTCOME:-}"
-  local applied="${APPLY_OUTCOME:-}"
+  local applied="${APPLY_OUTCOME:-}" held="${WORKSTREAM_HELD:-}"
 
   # The verdict is `merge` and this base merges without a person: everything on the way to a
   # merge asks this first (FR-035).
@@ -70,12 +72,17 @@ decide_gate_actions() {
   [ "$unattended" = true ] && [ "$mergeable" = true ] && merge=true
   arm=false
   [ "$unattended" = true ] && [ "$deferrable" = true ] && arm=true
+  # Held for its partners: the forge would take it, and the home merges the set (FR-011).
+  if [ "$held" = true ]; then
+    merge=false
+    arm=false
+  fi
   # A merge that failed goes to a person (FR-139).
   hand_failed_merge=false
   [ "$merged" = failure ] && hand_failed_merge=true
   # The forge would neither merge nor queue it.
   explain_refused=false
-  if [ "$unattended" = true ] && [ "$mergeable" != true ] && { [ "$deferrable" != true ] || [ "$armed" != true ]; }; then
+  if [ "$held" != true ] && [ "$unattended" = true ] && [ "$mergeable" != true ] && { [ "$deferrable" != true ] || [ "$armed" != true ]; }; then
     explain_refused=true
   fi
   flag_refused=false
@@ -131,6 +138,9 @@ decide_gate_actions() {
   elif [ "$outcome" = changes ]; then
     record_reason="changes-requested"
     record_detail='The gate requested changes as a review; apply-review makes them and the gate reviews again.'
+  elif [ "$held" = true ] && [ "$unattended" = true ]; then
+    record_reason="workstream-held"
+    record_detail='The gate would merge this workstream piece; it waits for its partners, and the home merges the set.'
   elif [ "$armed" = true ]; then
     record_reason="merge-armed"
     record_detail='The pull request is marked ready; the forge merges it when the rule holding it is satisfied.'
