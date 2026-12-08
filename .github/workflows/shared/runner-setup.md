@@ -1,5 +1,5 @@
 ---
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/shared/runner-setup.md. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/shared/runner-setup.md. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 description: |
   The runner setup every worker needs, whatever its engine: the sandbox's Compose plugin, the
   runner preflight, ripgrep, and the optional memory and code-graph tools. Engine-specific
@@ -10,7 +10,7 @@ description: |
 # preflight, the stale-container sweep, ripgrep or the memory tool (deep review D13).
 pre-agent-steps:
   - name: Create agent scratch directory
-    run: mkdir -p .opencode/.tmp
+    run: mkdir -p .agents/tmp
 
   - name: Install the Docker Compose plugin
     # The ARC runner image ships the docker CLI without the compose plugin, and awf drives its

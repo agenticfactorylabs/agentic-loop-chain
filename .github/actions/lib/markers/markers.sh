@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/lib/markers/markers.sh. Profile digest: 304e4188ca5b. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/markers/markers.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The one reader and writer of the loop's HTML comment markers, `<!-- kind: value -->`
 # (feature 007 FR-117, FR-157).
@@ -13,13 +13,12 @@
 # blocker landed (audit 30/11/2026, C3). Every reader now asks this file.
 #
 # The rule is written once, in jq (`MARKERS_JQ`), so a script can apply it to a body it holds
-# (`marker_values`, `marker_has`) and to a list the forge returns (`marker_numbers`) without a
-# second spelling that could drift from the first.
+# (`marker_values`, `marker_has`) and compose it into a filter over a list the forge returns,
+# without a second spelling that could drift from the first.
 #
 # Usage: source this file. Every reader takes the body, or the JSON list, on stdin.
 #   marker_values KIND          every value of KIND, in order, one per line
 #   marker_has KIND VALUE       exit 0 when the body carries KIND with exactly VALUE
-#   marker_numbers KIND VALUE   from a JSON array of {number, body}: each number whose body does
 #   marker_present KIND         exit 0 when the body carries the valueless `<!-- KIND -->`
 #   marker_line KIND VALUE      the marker as the App writes it (the writer)
 #   MARKERS_JQ                  the jq definitions, to compose into a filter of your own:
@@ -69,14 +68,6 @@ marker_values() {
 marker_has() {
   markers_kind "${1:-}" || return 2
   jq -Rse --arg kind "$1" --arg value "${2:-}" "${MARKERS_JQ} marker_has(\$kind; \$value)" >/dev/null
-}
-
-# From a JSON array of objects with `number` and `body` on stdin, the number of each one whose
-# body carries the marker with exactly this value, in the order given.
-marker_numbers() {
-  markers_kind "${1:-}" || return 2
-  jq -r --arg kind "$1" --arg value "${2:-}" \
-    "${MARKERS_JQ} .[]? | select((.body // \"\") | marker_has(\$kind; \$value)) | .number"
 }
 
 # Whether the body on stdin carries the valueless marker `<!-- KIND -->`, by the same rule.
