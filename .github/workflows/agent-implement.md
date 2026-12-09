@@ -599,12 +599,16 @@ jobs:
           subject: "#${{ inputs.issue-number }}"
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || 'The run''s activation failed before the agent started; the issue keeps its label and is tried again once the retry window passes.' }}"
   # The agent did not finish, or safe_outputs was skipped or cancelled. A red safe_outputs is
-  # conclude's: staged, it previews and writes nothing (007 T215).
+  # conclude's: staged, it previews and writes nothing (007 T215). Not when eligibility found the
+  # issue's change already open: the agent is skipped on purpose then, and reading the skip as an
+  # outage retried the issue up to its park attempt, then flagged it for review and took
+  # `implement` off it (incident I-84, Software Factory Manager #720, 09/12/2026).
   incomplete:
     needs: [activation, agent, safe_outputs, eligibility]
     if: >
       always() &&
       needs.eligibility.outputs.eligible == 'true' &&
+      needs.eligibility.outputs.duplicate != 'true' &&
       (
         needs.agent.result != 'success' ||
         (needs.safe_outputs.result != 'success' && needs.safe_outputs.result != 'failure')
@@ -1050,7 +1054,11 @@ timeout-minutes: 90
    run the command, read the start-up log -- then stop it. Report what you ran under `Tested:`.
    The merge gate accepts a `Not tested:` line only for a live run against an outside service
    your sandbox has no credentials or network for; anything this sandbox could have run, it
-   sends to a person (FR-149).
+   sends to a person (FR-149). End-to-end tests are the other case: when the issue asks for a
+   browser scenario, write it in the repository's end-to-end suite even though this sandbox cannot
+   start a browser, run everything else, and name the scenario under `Not tested:` as "end-to-end,
+   no browser in the sandbox". The repository's CI runs the suite when its profile names an
+   end-to-end command, and the gate reads CI's verdict (incident I-83).
 
 5. **There is no pull request for this issue yet, so you create one.** The router checked
    before this run started and runs this worker only when none is open. Do not search for one.
