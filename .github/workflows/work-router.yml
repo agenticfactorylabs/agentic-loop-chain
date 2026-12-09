@@ -509,8 +509,13 @@ jobs:
     if: needs.classify.outputs.route == 'implement' && needs.authorize.outputs.trusted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
+    # It lists the router's runs and reads the issue's comments for the App's linkage: without
+    # `actions: read` and `issues: read` both readings failed, each read as "nothing there", and
+    # the filter never skipped anything (incident I-94).
     permissions:
+      actions: read
       contents: read
+      issues: read
       pull-requests: read
     outputs:
       has-open-pr: ${{ steps.check.outputs.has-open-pr }}
