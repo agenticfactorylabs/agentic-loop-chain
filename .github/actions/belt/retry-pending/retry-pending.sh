@@ -33,9 +33,30 @@
 # Every wait is measured from the marker's own time, never by counting sweeps, so a late, missed or
 # doubled sweep changes nothing.
 #
+# RETRY_LANE=apply-review runs the apply-review lane instead (incident I-86), which the router
+# calls only where apply-review is installed. Apply-review answers a change request on a pull
+# request, not a label on an issue, and only the review event ever started it: a run that stopped
+# on the daily AI-credit allowance (it says so with `<!-- agent-retry-pending: apply-review
+# credits -->` on the issue), or a dispatch that was lost, left the change request open for ever.
+# On 09/12/2026 three Software Factory Manager pull requests (#761, #763, #768) waited that way.
+# A pull request is started again when, and only when:
+#   - it is open, opened by a bot, on an implement branch (BRANCH_STEM);
+#   - its newest change request on the current head has something written in it and is either a
+#     person's with write access (the router's authorisation rule) or the merge gate's own under
+#     `gate.mode: review` (the App's, with the gate's marker) -- the rule confirm-review-subject.sh
+#     applies, so a push that answered it retires it here too;
+#   - its issue is open and carries neither the working label nor hold, nor the review label set
+#     after that change request (a person has it: a failed apply-review hands its issue to a person
+#     that way, so one that keeps failing is not retried);
+#   - the issue's newest comment is not the credits marker younger than RETRY_AFTER_MINUTES;
+#   - no apply-review run for the pull request is queued or running (pr_review_in_flight).
+# A pre-filter (decision D4): the worker's subject job re-reads what is still unanswered, and a
+# dispatch for a change request already answered does nothing.
+#
 # Reads: REPO, GH_TOKEN, DEFAULT_BRANCH, WORKING_LABEL, REVIEW_LABEL, HOLD_LABEL,
 #        RETRY_AFTER_MINUTES, RETRY_ATTEMPTS, CONFIG_RETRY_HOURS, SLOW_RETRY_DAYS,
-#        SLOW_RETRIES_PER_SWEEP; NOW (epoch seconds) for tests.
+#        SLOW_RETRIES_PER_SWEEP; RETRY_LANE, BRANCH_STEM, BOT_LOGIN and GATE_REVIEW_MARKER for the
+#        apply-review lane; NOW (epoch seconds) for tests.
 set -euo pipefail
 
 # shellcheck source=SCRIPTDIR/../../lib/loop-rules/loop-rules.sh
@@ -127,6 +148,92 @@ Trying \`${route}\` again: its retries ran out ${age} days ago, for reasons that
     done < <(gh issue list --repo "$REPO" --label "$route" --label "$REVIEW_LABEL" --state open --limit 100 --json number,labels \
     --jq ".[] | select([.labels[].name] | (index(\"${WORKING_LABEL}\") or index(\"${HOLD_LABEL}\")) | not) | .number")
 }
+
+# The apply-review lane (RETRY_LANE=apply-review): a change request nothing answered.
+retry_apply_review() {
+  local stem="${BRANCH_STEM:-agent/}" pr ref sha issue answer requested_at reviewer held labelled_at newest body at age permission
+  export GATE_REVIEW_MARKER="${GATE_REVIEW_MARKER:-<!-- agent-merge-gate-review -->}"
+  export REVIEW_LABEL
+  gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+    --jq '.[] | select(.user.type == "Bot") | [.number, .head.ref, .head.sha] | @tsv' |
+    while IFS=$'\t' read -r pr ref sha; do
+      case "$pr" in '' | *[!0-9]*) continue ;; esac
+      case "$ref" in "$stem"*) ;; *) continue ;; esac
+      issue="${ref#"$stem"}"
+      issue="${issue%%[-/]*}"
+      case "$issue" in '' | *[!0-9]*) continue ;; esac
+
+      # The newest change request on the head: reviews come oldest first, page by page.
+      if ! answer="$(HEAD_SHA="$sha" gh api "repos/$REPO/pulls/$pr/reviews?per_page=100" --paginate \
+        --jq '.[] | select(.state == "CHANGES_REQUESTED" and .commit_id == env.HEAD_SHA
+          and ((.body // "") | test("\\S"))
+          and (.user.type == "User" or (.user.type == "Bot" and ((.body // "") | contains(env.GATE_REVIEW_MARKER)))))
+          | [.submitted_at, .user.login, .user.type] | @tsv' | awk 'END { print }')"; then
+        echo "::warning::#${pr}: could not read its reviews; the next sweep will try again."
+        continue
+      fi
+      [ -n "$answer" ] || continue
+      IFS=$'\t' read -r requested_at reviewer _ <<<"$answer"
+      if [[ "$answer" == *$'\tBot' ]]; then
+        [ "$reviewer" = "${BOT_LOGIN:-}" ] || { echo "#${pr}: its change request is ${reviewer}'s, not this loop's gate; leaving it."; continue; }
+      else
+        permission="$(gh api "repos/$REPO/collaborators/$reviewer/permission" --jq '.permission' 2>/dev/null || echo none)"
+        case "$permission" in
+          admin | maintain | write) ;;
+          *) echo "#${pr}: its change request is ${reviewer}'s (${permission}), who may not start an agent here; leaving it."; continue ;;
+        esac
+      fi
+
+      if ! held="$(gh api "repos/$REPO/issues/$issue" --jq '[.state] + [.labels[].name] | join(",")')"; then
+        echo "::warning::#${pr}: could not read issue #${issue}; the next sweep will try again."
+        continue
+      fi
+      case ",${held}," in
+        *",closed,"*) continue ;;
+        *",${WORKING_LABEL},"* | *",${HOLD_LABEL},"*)
+          echo "#${pr}: issue #${issue} is held or reserved; leaving its change request."
+          continue
+          ;;
+        *",${REVIEW_LABEL},"*)
+          labelled_at="$(gh api "repos/$REPO/issues/$issue/events?per_page=100" --paginate \
+            --jq '.[] | select(.event == "labeled" and .label.name == env.REVIEW_LABEL) | .created_at' 2>/dev/null |
+            awk 'END { print }' || true)"
+          if [ -z "$labelled_at" ] || [[ ! "$labelled_at" < "$requested_at" ]]; then
+            echo "#${pr}: issue #${issue} went to a person after the change request; leaving it."
+            continue
+          fi
+          ;;
+      esac
+
+      newest="$(gh api "repos/$REPO/issues/$issue/comments?per_page=100" --paginate \
+        --jq '.[] | [.created_at, .body] | @json' 2>/dev/null | awk 'END { print }' || true)"
+      if [ -n "$newest" ]; then
+        body="$(jq -r '.[1]' <<<"$newest")"
+        at="$(jq -r '.[0]' <<<"$newest")"
+        if [[ "$at" > "$requested_at" ]] && marker_has agent-retry-pending "apply-review credits" <<<"$body"; then
+          age=$(( (now - $(date -u -d "$at" +%s)) / 60 ))
+          if [ "$age" -lt "$RETRY_AFTER_MINUTES" ]; then
+            echo "#${pr}: apply-review waits for the AI-credit allowance, ${age}m of ${RETRY_AFTER_MINUTES}m waited."
+            continue
+          fi
+        fi
+      fi
+
+      if pr_review_in_flight "$pr"; then
+        echo "#${pr}: apply-review is already queued or running for it."
+        continue
+      fi
+
+      echo "#${pr}: its change request of ${requested_at} has no answer; starting apply-review."
+      dispatch_route apply-review "pr-number=${pr}" ||
+        echo "::warning::Could not start apply-review on #${pr}; the next sweep will try again."
+    done
+}
+
+if [ "${RETRY_LANE:-}" = apply-review ]; then
+  retry_apply_review
+  exit 0
+fi
 
 retry_route refine
 retry_route implement
