@@ -42,12 +42,18 @@ marker_value() {
 
 # The newest App comment first: a re-implement updates the comment in place, but a
 # consumer that deleted one and let the loop write another has two.
-authored="$(gh api "repos/${REPO}/issues/${ISSUE_NUMBER}/comments" --paginate \
+# A refused read prints the forge's error on stdout, which read as an App comment with no
+# markers: "linkage from the App's own comment (pull request <none>)" while the comment named
+# one (incident I-94). It is said, and the body is read instead.
+if ! authored="$(gh api "repos/${REPO}/issues/${ISSUE_NUMBER}/comments" --paginate \
   --jq "${MARKERS_JQ} [.[]
     | select(.performed_via_github_app != null)
     | select((.user.login // \"\") | ascii_downcase == (\"${BOT_LOGIN:-}\" | ascii_downcase))
     | select(.body | ([marker_values(\"implement-pr\")] | length > 0))
-    | .body] | last // empty" 2>/dev/null || true)"
+    | .body] | last // empty" 2>/dev/null)"; then
+  echo "::warning::Issue #${ISSUE_NUMBER}: could not read its comments (does the token have issues: read?), so the App's linkage is unknown here."
+  authored=""
+fi
 
 if [ -n "$authored" ]; then
   pr="$(printf '%s' "$authored" | marker_value "implement-pr")"
