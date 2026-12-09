@@ -26,6 +26,8 @@
 #   ARMED            `true` when auto-merge was armed
 #   MERGE_OUTCOME    the outcome of the merge step
 #   APPLY_OUTCOME    the outcome of the step that applies the agent's output
+#   CONFLICT         `true` when the forge refused the merge because it conflicts with its base
+#   RETURNED         `true` when that conflict went back to the gate (incident I-89)
 #   WORKSTREAM_HELD  `true` when a workstream piece waits for its partners (feature 013 FR-011):
 #                    the verdict stands, nothing merges or arms, and the home merges it later
 # Outputs: one `<action>=true|false` per action below, and record_outcome, record_reason and
@@ -42,6 +44,7 @@ decide_gate_actions() {
   local method="${MERGE_METHOD:-}" request="${REQUEST_OUTCOME:-}" mergeable="${MERGEABLE:-}"
   local deferrable="${DEFERRABLE:-}" armed="${ARMED:-}" merged="${MERGE_OUTCOME:-}"
   local applied="${APPLY_OUTCOME:-}" held="${WORKSTREAM_HELD:-}"
+  local conflict="${CONFLICT:-}" returned="${RETURNED:-}"
 
   # The verdict is `merge` and this base merges without a person: everything on the way to a
   # merge asks this first (FR-035).
@@ -80,9 +83,15 @@ decide_gate_actions() {
   # A merge that failed goes to a person (FR-139).
   hand_failed_merge=false
   [ "$merged" = failure ] && hand_failed_merge=true
+  # The base moved between the verdict and the merge, so it conflicts now: the gate takes it back
+  # and resolves it as it resolves any conflict it assesses, rather than a person (I-89).
+  return_conflict=false
+  if [ "$issue" = true ] && [ "$held" != true ] && [ "$unattended" = true ] && [ "$mergeable" != true ] && [ "$conflict" = true ]; then
+    return_conflict=true
+  fi
   # The forge would neither merge nor queue it.
   explain_refused=false
-  if [ "$held" != true ] && [ "$unattended" = true ] && [ "$mergeable" != true ] && { [ "$deferrable" != true ] || [ "$armed" != true ]; }; then
+  if [ "$held" != true ] && [ "$unattended" = true ] && [ "$mergeable" != true ] && { [ "$deferrable" != true ] || [ "$armed" != true ]; } && [ "$returned" != true ]; then
     explain_refused=true
   fi
   flag_refused=false
@@ -141,6 +150,9 @@ decide_gate_actions() {
   elif [ "$held" = true ] && [ "$unattended" = true ]; then
     record_reason="workstream-held"
     record_detail='The gate would merge this workstream piece; it waits for its partners, and the home merges the set.'
+  elif [ "$returned" = true ]; then
+    record_reason=dispatched
+    record_detail='The base moved after the verdict and the pull request conflicts now, so the merge gate was started again to resolve it.'
   elif [ "$armed" = true ]; then
     record_reason="merge-armed"
     record_detail='The pull request is marked ready; the forge merges it when the rule holding it is satisfied.'
@@ -165,7 +177,7 @@ decide_gate_actions() {
 # Every output, in one order, for the step and for the table test.
 GATE_ACTIONS=(link_issue request_review release_for_apply_review hand_refused_review
   dismiss_gate_reviews refuse_closing_commits check_preconditions merge arm hand_failed_merge
-  explain_refused flag_refused release_remediated flag_review release_review flag_promotion_review say_approved
+  return_conflict explain_refused flag_refused release_remediated flag_review release_review flag_promotion_review say_approved
   flag_unapplied release_unapplied flag_unapplied_pr
   record_outcome record_reason record_detail)
 
