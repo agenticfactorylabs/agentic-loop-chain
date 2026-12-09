@@ -325,10 +325,25 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout workflow actions
-        if: needs.subject.outputs.handover == 'true'
+        if: needs.subject.outputs.handover == 'true' || needs.subject.result == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A subject job that crashed reached no verdict and wrote no attempt: every job that
+      # records one needs `subject.outputs.found`, which a crash never sets. The belt bounds its
+      # retries by counting attempt comments, so it re-dispatched the same crash every half hour
+      # for as long as it lasted (incident I-75: Manager #731, about 25 gates in twelve hours on
+      # one HTTP 403). The attempt marker on the pull request, from the input, because a crash
+      # leaves `subject.outputs.pr` unset.
+      - name: Count a crashed subject as an attempt
+        if: needs.subject.result == 'failure'
+        uses: ./.github/actions/forge/create-issue-comment
+        with:
+          token: ${{ github.token }}
+          issue-number: ${{ inputs.pr-number }}
+          body: |
+            ${{ env.ATTEMPT_MARKER }}
+            The merge gate failed before it could look at this pull request, so this run counts as one of its ${{ env.MAX_ATTEMPTS }} attempts on the current CI result. [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       - name: Say on the pull request why the gate did not run
         if: needs.subject.outputs.handover == 'true'
         uses: ./.github/actions/forge/create-issue-comment
