@@ -534,7 +534,12 @@ safe-outputs:
     # validate-refine-output ever sees it, and the run fails after the model has done
     # all of its work. The prompt says so at every call site.
     target: "*"
+  # The same for the outcome comment. Left at its default, `triggering`, a refine started by a
+  # dispatch -- every retry, restart and credit-cap resume -- had nothing to comment on: it
+  # refined the issue, could not post the outcome, and parked it for a person (incident I-87,
+  # Software Factory Manager #778 and #782, 09/12/2026). Every `add_comment` names its issue.
   add-comment:
+    target: "*"
   # Split children. An oversized story becomes several implementable ones rather than
   # one issue nobody can land; the cap stops a runaway decomposition.
   create-issue:
@@ -717,13 +722,18 @@ timeout-minutes: 40
     `update_issue` with no issue number is rejected by the framework and the whole run
     fails, after all of your work.
 
+    **Every `add_comment` call carries `item_number: ${{ inputs.issue-number }}`.** A run started
+    by a dispatch has no triggering issue, so a comment that names none goes nowhere and the
+    refinement is lost with it.
+
     **Do not probe safe-output tools.** Never call `update_issue` or `add_comment` with
     empty or test arguments — each safe-output type has a per-run limit of 1 call, and a
     probe call consumes that quota. Call a safe-output tool exactly once, with the full
     final payload, when you are ready to commit to the outcome.
 
     **Questions remain.** You set aside one or more questions for the author that the codebase
-    could not answer. Leave the body unchanged. Call `add_comment` once with:
+    could not answer. Leave the body unchanged. Call `add_comment` once, with
+    `item_number: ${{ inputs.issue-number }}` and a body of:
    1. `${{ env.REFINE_MARKER }}`
    2. `${{ env.SAFE_OUTPUT_COMMENT_PREFIX }}`
    3. `I have some questions about this issue. Please reply in one comment and I'll process your answers.`
@@ -734,8 +744,8 @@ timeout-minutes: 40
 
     **The story is complete.** You answered every exploration question yourself and none remain
     for the author. Call `update_issue` with `issue_number: ${{ inputs.issue-number }}`
-    and the replacement body, and `add_comment`
-    with `${{ env.REFINE_MARKER }}`, then `${{ env.SAFE_OUTPUT_COMMENT_PREFIX }}`,
+    and the replacement body, and `add_comment` with `item_number: ${{ inputs.issue-number }}`
+    and a body of `${{ env.REFINE_MARKER }}`, then `${{ env.SAFE_OUTPUT_COMMENT_PREFIX }}`,
     then exactly one of these messages, based only on the `labels` array in the supplied issue
     context:
 
@@ -744,7 +754,7 @@ timeout-minutes: 40
 
     **The story was split.** You estimated ${{ env.SPLIT_THRESHOLD }} or more, or the issue was over
     its size limit, and found real seams. Call `create_issue` once per child, then `update_issue` on the parent
-    (`issue_number: ${{ inputs.issue-number }}`) with the summary and the checklist, then `add_comment` with `${{ env.REFINE_MARKER }}`, then
+    (`issue_number: ${{ inputs.issue-number }}`) with the summary and the checklist, then `add_comment` with `item_number: ${{ inputs.issue-number }}` and a body of `${{ env.REFINE_MARKER }}`, then
     `${{ env.SAFE_OUTPUT_COMMENT_PREFIX }}`, then one sentence naming the estimate you gave the
     whole and how many children you wrote. The children carry the work forward; the parent stays
     open as their tracker and is never implemented directly.
