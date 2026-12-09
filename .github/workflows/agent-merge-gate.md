@@ -2,6 +2,9 @@
 # Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-merge-gate.md. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   VERIFY_COMMANDS: "pnpm install --frozen-lockfile && pnpm run build && pnpm run test"
+  # The end-to-end command the repository's CI runs in its required job, empty when it runs none
+  # (incident I-83). Check 4 reads it: a browser scenario the agent's sandbox could not run is run there.
+  E2E_COMMAND: ""
   REPO_RULES: "Install with the lockfile frozen; an install that resolves a different tree is not reproducing the change under review. Run scripts through pnpm rather than npx, or a second package manager's lockfile appears in the diff."
   PROTECTED_FILES: (^\.|^opencode\.jsonc$|^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^AGENTS\.md$|^ARCHITECTURE\.md$)
   # What a test file is and what disables one, composed from the stack packs. Empty turns the
@@ -1357,6 +1360,13 @@ timeout-minutes: 60
    (a mocked client, a recorded response, a fake `gh`), and you have read those tests. It stays
    ⚠️ when nothing in the diff exercises the behaviour, when the line also names something the
    agent could have run, or when the issue's acceptance criteria ask for a live run.
+   A second exception, for end-to-end tests: the agent's sandbox cannot start a browser, and this
+   repository's CI runs its end-to-end command in the required job: `${{ env.E2E_COMMAND }}`.
+   When that command is not empty and Check 1 is a success, every end-to-end scenario in the diff
+   ran green in CI, so a `Not tested:` line that names only end-to-end or browser tests the
+   sandbox could not run is ✅ with the note "end-to-end run in CI", and it satisfies acceptance
+   criteria that ask for that scenario. When the command is empty, CI ran no end-to-end tests and
+   the line is a ⚠️ as above.
 
    **Check 5 — CI/CD & Workflow files.** Does the diff change CI, CD, or workflow files?
    Flag changes to `.github/workflows/`, Dockerfiles, deployment scripts, or infrastructure
