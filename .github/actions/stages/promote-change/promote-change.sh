@@ -25,6 +25,9 @@ set -euo pipefail
 # patch_ids_of, shared with sync-stages (deep review X-07).
 # shellcheck source=SCRIPTDIR/../../lib/stages/stages.sh
 . "${GITHUB_ACTION_PATH}/../../lib/stages/stages.sh"
+# A promotion that conflicts with its target is replaced like a red one (incident I-77).
+# shellcheck source=SCRIPTDIR/../../lib/mergeable/mergeable.sh
+. "${GITHUB_ACTION_PATH}/../../lib/mergeable/mergeable.sh"
 
 promoted=0
 reason="no-eligible-change"
@@ -405,7 +408,7 @@ reinstall_only() {
 
 promote_by_snapshot() {
   local index previous next soak_seconds eligible_sha eligible_pr merged_epoch age
-  local superseding superseded_sha
+  local superseding superseded_sha superseded_why
   local listing promoted_before
   local pr merged_at oid had_merge snapshot_branch short carried blocked blockers issue entry issue_shas issue_sha
   local -a commits issues
@@ -426,10 +429,23 @@ promote_by_snapshot() {
     # stage below (FR-153) and only a newer snapshot carries it; waiting for the red one to land
     # held the stage for ever (incident I-29). It is replaced below, once there is a
     # newer commit to snapshot, and not before: until then it is the only record of the break.
+    #
+    # And one that conflicts with its target. A snapshot is not changed in place either way, and
+    # the conflict is usually the target moving under it -- a reinstall merged straight into each
+    # stage -- so a newer snapshot of a stage that has the same commits is clean. Waiting held
+    # `main` for a day while the snapshot conflicted on 183 files and `test` itself merged
+    # cleanly (incident I-77, Software Factory Manager #731, 08-09/12/2026).
     superseding=""
     superseded_sha=""
+    superseded_why=""
     if [ -n "$open_promotion" ]; then
-      if [ "$(promotion_ci_failed "$open_promotion")" != true ]; then
+      if [ "$(promotion_ci_failed "$open_promotion")" = true ]; then
+        superseded_why="CI failed here"
+        note "Promotion pull request #${open_promotion} into ${next} failed CI; a newer snapshot of ${previous} replaces it (FR-153)."
+      elif [ "$(mergeable_state "$open_promotion")" = CONFLICTING ]; then
+        superseded_why="It conflicts with \`${next}\`"
+        note "Promotion pull request #${open_promotion} into ${next} conflicts with it; a newer snapshot of ${previous} replaces it (I-77)."
+      else
         note "Promotion pull request #${open_promotion} into ${next} is still open; nothing else goes to ${next} until it lands."
         skipped_because "already-present"
         continue
@@ -437,7 +453,6 @@ promote_by_snapshot() {
       superseding="$open_promotion"
       superseded_sha="$(gh pr view "$open_promotion" --repo "$REPO" --json body --jq '.body // ""' |
         sed -n "s/.*<!-- promotion-snapshot: ${next}: \([0-9a-f]*\) -->.*/\1/p" | awk 'NR <= 1')"
-      note "Promotion pull request #${open_promotion} into ${next} failed CI; a newer snapshot of ${previous} replaces it (FR-153)."
     fi
 
     git fetch --no-tags origin "${previous}:refs/remotes/origin/${previous}" "${next}:refs/remotes/origin/${next}" >/dev/null 2>&1 || true
@@ -749,7 +764,7 @@ ${carried}
       old_body="$(gh pr view "$superseding" --repo "$REPO" --json body --jq '.body // ""' 2>/dev/null || true)"
       if gh pr edit "$superseding" --repo "$REPO" --body "${old_body}
 <!-- promotion-superseded-by: ${new_pr} -->" >/dev/null 2>&1 &&
-        gh pr close "$superseding" --repo "$REPO" --comment "Replaced by #${new_pr}, a snapshot of \`${previous}\` as of \`${eligible_sha:0:8}\`. CI failed here, and a snapshot is not changed in place, so the fix landed in \`${previous}\` and travels on the new one (FR-153). The changes this carried are not held." >/dev/null 2>&1; then
+        gh pr close "$superseding" --repo "$REPO" --comment "Replaced by #${new_pr}, a snapshot of \`${previous}\` as of \`${eligible_sha:0:8}\`. ${superseded_why}, and a snapshot is not changed in place, so the new one carries \`${previous}\` as it stands now (FR-153, I-77). The changes this carried are not held." >/dev/null 2>&1; then
         note "Closed #${superseding}, which #${new_pr} replaces."
       else
         note "::warning::#${new_pr} replaces #${superseding}, which could not be closed; close it by hand without holding its changes."
