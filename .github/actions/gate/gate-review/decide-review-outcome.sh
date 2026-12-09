@@ -14,6 +14,12 @@
 #   - A pull request that conflicts with its base is not approved, whatever the agent says: the
 #     forge refuses the merge, and the conflict is apply-review's to resolve. Software Factory
 #     Manager #768 (09/12/2026, incident I-89) was approved twice with `has_conflicts=true`.
+#   - A person is not asked to resolve a conflict an agent can: when the pull request conflicts with
+#     its base and every blocker and major finding is about that conflict, a `review` is a request
+#     for changes (incident I-98, Software Factory Manager #949, 09/12/2026: three conflicts with
+#     `dev`, each with its resolution written out, went to a person). This is the one place the rule
+#     loosens the agent's verdict, and only to `changes`, which apply-review answers and the gate
+#     reviews again.
 #   - A promotion is not changed by apply-review: it carries changes that each passed the gate,
 #     and a request for changes on it goes to a person instead.
 #   - The rounds are capped. Each change request the gate has already made on this pull request
@@ -46,6 +52,8 @@ blockers="$(count blocker)"
 majors="$(count major)"
 minors="$(count minor)"
 serious=$((blockers + majors))
+# Blocker and major lines that are about the conflict with the base.
+about_conflict="$(printf '%s\n' "$body" | grep -iE "^[[:space:]]*[-*][[:space:]]+\[(blocker|major)\]" | grep -ciE "conflict" || true)"
 
 case "$outcome" in
   merge | approve)
@@ -54,6 +62,12 @@ case "$outcome" in
       outcome=changes
     elif [ "$serious" -gt 0 ]; then
       why="The agent said ${outcome} and listed ${blockers} blocker(s) and ${majors} major finding(s); those request changes."
+      outcome=changes
+    fi
+    ;;
+  review)
+    if [ "${HAS_CONFLICTS:-false}" = true ] && [ "$serious" -gt 0 ] && [ "$about_conflict" -eq "$serious" ]; then
+      why="The agent said review, but every finding is the conflict with the base, which apply-review resolves; that is a change, not a person's call (I-98)."
       outcome=changes
     fi
     ;;
