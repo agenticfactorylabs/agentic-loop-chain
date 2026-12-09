@@ -34,6 +34,11 @@ outputs:
       true when a repository rule is holding the pull request and may still be satisfied, so
       the caller arms auto-merge rather than handing it to a person (FR-080).
     value: ${{ steps.preconditions.outputs.deferrable }}
+  conflict:
+    description: >
+      true when the refusal is a conflict with the base, which the gate takes back rather than
+      handing to a person (incident I-89).
+    value: ${{ steps.preconditions.outputs.conflict }}
   refusal:
     description: One sentence, suitable for a comment, saying why the forge will not take it. Empty when it will.
     value: ${{ steps.preconditions.outputs.refusal }}
