@@ -50,6 +50,23 @@ run_in_flight() {
   return 1
 }
 
+# Whether apply-review is already queued or running for pull request <pr>: a dispatched run is
+# titled `Working (Apply Review): PR #n`, and the review events that start one `review on PR #n by
+# ...` and `review comment on PR #n by ...`. A pre-filter (decision D4), like run_in_flight: the
+# worker's subject job re-reads what is still unanswered and its concurrency group serialises
+# runs, so a duplicate is harmless; this only avoids starting one. Unreadable counts as in flight.
+pr_review_in_flight() {
+  local pr="$1" status live
+  for status in queued in_progress waiting pending requested; do
+    live=$(gh api "repos/$REPO/actions/workflows/work-router.yml/runs?status=$status&per_page=100" \
+      --jq "[.workflow_runs[] | select(.display_title == \"Working (Apply Review): PR #${pr}\"
+        or (.display_title | startswith(\"review on PR #${pr} by \"))
+        or (.display_title | startswith(\"review comment on PR #${pr} by \")))] | length" 2>/dev/null || echo 1)
+    [ "${live:-1}" -eq 0 ] || return 0
+  done
+  return 1
+}
+
 # The router's authorisation rule (authorize-actor.sh): whoever last added <label> to <issue> is the
 # App, the workflow token, or has write access. Anything unreadable is untrusted: the cost is a
 # person re-adding the label.
