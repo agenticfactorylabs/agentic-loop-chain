@@ -1255,6 +1255,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # The belt's own schedule, so a belt the schedule started counts as recent.
           BELT_CRON: "23 * * * *"
+          # A merge starts the belt at once, so the work it releases starts (incident I-80).
+          MERGED: ${{ github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true }}
         run: bash ./.github/actions/belt/nudge-belt/nudge-belt.sh
       # It runs on almost every router run and wrote no outcome line, so a day's lines
       # undercounted the runs (FR-173).

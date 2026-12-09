@@ -75,6 +75,27 @@ if [ -z "$unread" ]; then
   fi
 fi
 
+# A protected file the head carries exactly as the base's tip already has it is no change the
+# merge makes. The comparison is from the merge base, so after a reinstall merged into every stage
+# on its own, each promotion listed the loop's installed files the stage above already had, and
+# went to a person every time (incident I-79, Software Factory Manager #750, 09/12/2026). Each
+# file's blob is read at both ends; a read that fails keeps the file, so nothing is waved
+# through on an error.
+if [ -z "$unread" ] && [ -n "$protected" ]; then
+  kept=""
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    at_base="$(gh api "repos/$REPO/contents/${path}?ref=${BASE}" --jq '.sha' 2>/dev/null)" || at_base="unread-base"
+    at_head="$(gh api "repos/$REPO/contents/${path}?ref=${head_sha}" --jq '.sha' 2>/dev/null)" || at_head="unread-head"
+    if [ -n "$at_base" ] && [ "$at_base" = "$at_head" ]; then
+      echo "${path}: the same at ${BASE} and at the head; not a change this merge makes."
+      continue
+    fi
+    kept="${kept:+${kept}
+}${path}"
+  done <<<"$protected"
+  protected="$kept"
+fi
 if [ -n "$unread" ]; then
   # Empty, so the test-integrity check reads "no comparison" rather than a partial one.
   : >"$compare_file"
