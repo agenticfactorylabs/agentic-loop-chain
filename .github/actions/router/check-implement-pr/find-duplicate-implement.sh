@@ -5,7 +5,9 @@
 # another? Writes `has-open-pr=true|false` to GITHUB_OUTPUT.
 #
 # Three readings, in order: an older router run implementing the same issue, the pull request
-# the App recorded for it if that is open, and an open bot pull request whose body closes it.
+# the App recorded for it if that is open, and an open bot pull request whose body closes it or
+# carries implement's `implement-issue` marker for it (a pull request into a stage before the
+# last says "Refs #N", which closes nothing: incident I-94).
 #
 # Environment: GH_TOKEN, REPO, ISSUE_NUMBER, MARKER_PR and MARKER_SOURCE (the App's recorded
 # linkage, may be empty), RETRY_OF (the run a retry was dispatched from, may be empty),
@@ -16,6 +18,8 @@ set -euo pipefail
 
 # shellcheck source=SCRIPTDIR/../../lib/loop-rules/loop-rules.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/loop-rules/loop-rules.sh"
+# shellcheck source=SCRIPTDIR/../../lib/markers/markers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/markers/markers.sh"
 
 # A refine-to-implement transition emits two label events (the implement label, then the
 # worker re-adding its working label) and each one classifies to implement. The older router run
@@ -51,8 +55,16 @@ for st in in_progress queued; do
           or
           ((.display_title | contains(\"${IMPLEMENT_LABEL} label on #${ISSUE_NUMBER} by\")) and (.display_title | endswith(\"[bot]\")))
         )
-    ] | length" 2>/dev/null || echo 0)
-  if [ "${dupes:-0}" -gt 0 ]; then
+    ] | length" 2>/dev/null) || dupes=""
+  # A refused read prints the forge's error, not a count (incident I-94): say so, and go on to
+  # the readings below rather than compare text as a number.
+  case "$dupes" in
+    '' | *[!0-9]*)
+      echo "::warning::Could not list the router's ${st} runs; an older implement of #$ISSUE_NUMBER may be missed here (the worker still checks)."
+      dupes=0
+      ;;
+  esac
+  if [ "$dupes" -gt 0 ]; then
     echo "has-open-pr=true" >> "$GITHUB_OUTPUT"
     echo "::notice::An older router run is already implementing #$ISSUE_NUMBER; skipping the duplicate."
     exit 0
@@ -75,10 +87,11 @@ if [ -n "${MARKER_PR:-}" ]; then
 fi
 
 existing=$(gh pr list --repo "$REPO" --state open --json number,author,body \
-  --jq "[.[]
+  --jq "${MARKERS_JQ} [.[]
     | select(.author.login | startswith(\"app/\") or endswith(\"[bot]\"))
+    | ([.body | marker_values(\"implement-issue\")] | index(\"${ISSUE_NUMBER}\") != null) as \$marked
     | (.body | ascii_downcase) as \$body
-    | select(\$body | contains(\"close #${ISSUE_NUMBER}\") or contains(\"closes #${ISSUE_NUMBER}\") or contains(\"closed #${ISSUE_NUMBER}\") or contains(\"fix #${ISSUE_NUMBER}\") or contains(\"fixes #${ISSUE_NUMBER}\") or contains(\"fixed #${ISSUE_NUMBER}\") or contains(\"resolve #${ISSUE_NUMBER}\") or contains(\"resolves #${ISSUE_NUMBER}\") or contains(\"resolved #${ISSUE_NUMBER}\"))
+    | select(\$marked or (\$body | contains(\"close #${ISSUE_NUMBER}\") or contains(\"closes #${ISSUE_NUMBER}\") or contains(\"closed #${ISSUE_NUMBER}\") or contains(\"fix #${ISSUE_NUMBER}\") or contains(\"fixes #${ISSUE_NUMBER}\") or contains(\"fixed #${ISSUE_NUMBER}\") or contains(\"resolve #${ISSUE_NUMBER}\") or contains(\"resolves #${ISSUE_NUMBER}\") or contains(\"resolved #${ISSUE_NUMBER}\")))
   ] | length")
 if [ "$existing" -gt 0 ]; then
   echo "has-open-pr=true" >> "$GITHUB_OUTPUT"
