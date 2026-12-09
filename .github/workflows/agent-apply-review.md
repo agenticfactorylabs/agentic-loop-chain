@@ -322,13 +322,20 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           issue-number: ${{ needs.subject.outputs.issue }}
           labels: ${{ env.WORKING_LABEL }}
+      # The daily AI-credit allowance is not a failure: no agent ran, and the change request is
+      # still there to answer. It keeps the issue, as implement does, and the belt starts
+      # apply-review again once the retry window has passed (retry-pending.sh's apply-review lane). Flagging it
+      # for a person parked three Software Factory Manager changes for nothing (incident I-86,
+      # 09/12/2026).
       - name: Flag for human review
+        if: needs.activation.outputs.daily_ai_credits_exceeded != 'true'
         uses: ./.github/actions/forge/add-issue-labels
         with:
           token: ${{ steps.app-token.outputs.token }}
           issue-number: ${{ needs.subject.outputs.issue }}
           labels: ${{ env.REVIEW_LABEL }}
       - name: Report missing review feedback outcome
+        if: needs.activation.outputs.daily_ai_credits_exceeded != 'true'
         uses: ./.github/actions/forge/create-issue-comment
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -336,7 +343,16 @@ jobs:
           body: |
             ${{ env.REVIEW_MARKER }}
             ${{ env.INCOMPLETE_COMMENT }}
-            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Work resumes once the day''s usage is back under it; raise the variable to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
+            [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Say that the run waits for the AI-credit allowance
+        if: needs.activation.outputs.daily_ai_credits_exceeded == 'true'
+        uses: ./.github/actions/forge/create-issue-comment
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ needs.subject.outputs.issue }}
+          body: |
+            <!-- agent-retry-pending: apply-review credits -->
+            The agent did not start: this repository has used its daily AI-credit allowance (${{ needs.activation.outputs.daily_ai_credits_total }} of ${{ needs.activation.outputs.daily_ai_credits_threshold }}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Nothing is wrong with pull request #${{ needs.subject.outputs.pr }}. Its change request stays open, and the belt starts apply-review on it again; raise the variable to allow more today.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
 if: needs.subject.outputs.found == 'true'
