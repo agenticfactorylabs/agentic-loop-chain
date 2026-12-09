@@ -10,6 +10,8 @@
 # A branch qualifies only when every one of these holds:
 #   - it is under the loop's branch stem and names an open issue that still carries IMPLEMENT_LABEL;
 #   - no pull request has ever had it as its head: a closed one means somebody decided;
+#   - no open pull request carries its issue from another branch: a later run already proposed
+#     the issue's change, and a second pull request for it is a duplicate (incident I-78);
 #   - its head commit was made by the loop (BOT_LOGIN or github-actions[bot]): a person's branch
 #     under the same stem is not the loop's to publish (constitution 1.3.0);
 #   - it is ahead of BASE_BRANCH, so there is a change to propose;
@@ -24,10 +26,16 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 now="${NOW:-$(date -u +%s)}"
 stem="${BRANCH_STEM:-agent/}"
 
-if ! heads_with_pr="$(gh api "repos/$REPO/pulls?state=all&per_page=100" --paginate --jq '.[].head.ref')"; then
+if ! pulls="$(gh api "repos/$REPO/pulls?state=all&per_page=100" --paginate --jq '.[] | [.head.ref, .state] | @tsv')"; then
   echo "::warning::open-pushed-change: the pull requests could not be read; nothing is opened this sweep."
   exit 0
 fi
+pulls="$(tr -d '\r' <<<"$pulls")"
+heads_with_pr="$(cut -f1 <<<"$pulls")"
+# The issues an open pull request from one of the loop's branches already carries. Manager #724,
+# 08/12/2026: a run pushed and failed to open its pull request (I-74), a later run implemented the
+# issue again and opened #735, and this sweep then opened the first run's branch as #736.
+open_issues="$(awk -F'\t' -v s="$stem" '$2 == "open" && index($1, s) == 1 { i = substr($1, length(s) + 1); sub(/[-\/].*/, "", i); print i }' <<<"$pulls")"
 if ! branches="$(gh api "repos/$REPO/git/matching-refs/heads/${stem}" --jq '.[] | [(.ref | sub("^refs/heads/"; "")), .object.sha] | @tsv')"; then
   echo "::warning::open-pushed-change: the loop's branches could not be read; nothing is opened this sweep."
   exit 0
@@ -40,6 +48,10 @@ while IFS=$'\t' read -r branch sha; do
   issue="${branch#"$stem"}"
   issue="${issue%%[-/]*}"
   case "$issue" in '' | *[!0-9]*) continue ;; esac
+  if grep -qxF -- "$issue" <<<"$open_issues"; then
+    echo "${branch}: #${issue} already has an open pull request from another branch; this one is left."
+    continue
+  fi
 
   read -r state labelled title <<<"$(gh issue view "$issue" --repo "$REPO" --json state,labels,title \
     --jq "[.state, ([.labels[].name] | index(\"${IMPLEMENT_LABEL}\") != null), (.title | gsub(\"\\\\s+\"; \" \"))] | @tsv" 2>/dev/null || true)"
