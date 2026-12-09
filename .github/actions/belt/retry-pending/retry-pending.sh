@@ -163,9 +163,10 @@ retry_apply_review() {
       issue="${issue%%[-/]*}"
       case "$issue" in '' | *[!0-9]*) continue ;; esac
 
-      # The newest change request on the head: reviews come oldest first, page by page.
+      # The newest change request on the head: reviews come oldest first, page by page. The
+      # gate's is a marked comment review on the App's own pull request (incident I-93).
       if ! answer="$(HEAD_SHA="$sha" gh api "repos/$REPO/pulls/$pr/reviews?per_page=100" --paginate \
-        --jq '.[] | select(.state == "CHANGES_REQUESTED" and .commit_id == env.HEAD_SHA
+        --jq '.[] | select((.state == "CHANGES_REQUESTED" or (.state == "COMMENTED" and .user.type == "Bot")) and .commit_id == env.HEAD_SHA
           and ((.body // "") | test("\\S"))
           and (.user.type == "User" or (.user.type == "Bot" and ((.body // "") | contains(env.GATE_REVIEW_MARKER)))))
           | [.submitted_at, .user.login, .user.type] | @tsv' | awk 'END { print }')"; then

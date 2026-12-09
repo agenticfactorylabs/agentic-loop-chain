@@ -72,7 +72,7 @@ if [ "$outcome" = changes ]; then
     outcome=review
   else
     made="$(gh api --paginate "repos/${REPO}/pulls/${PR}/reviews?per_page=100" |
-      MARKER="$marker" jq -s 'add // [] | [.[] | select(.state == "CHANGES_REQUESTED" and .user.type == "Bot" and ((.body // "") | contains(env.MARKER)))] | length')"
+      MARKER="$marker" jq -s 'add // [] | [.[] | select((.state == "CHANGES_REQUESTED" or .state == "COMMENTED") and .user.type == "Bot" and ((.body // "") | contains(env.MARKER)))] | length')"
     round=$((made + 1))
     if [ "$round" -gt "$max_rounds" ]; then
       why="${why:+$why }The gate has already asked for changes ${made} time(s) on this pull request, the most this repository allows, so it goes to a person."
