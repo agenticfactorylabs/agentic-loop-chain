@@ -295,8 +295,8 @@ jobs:
           branch: "agent/${{ inputs.issue-number }}-${{ github.run_id }}/${{ env.WORK_BRANCH }}"
       # The one write path for the agent's change: pushed under this run's own branch name with
       # the App, fast-forward or replayed three-way onto the branch point as it is now, and
-      # proposed against the base; a real conflict goes to a person and nothing is pushed
-      # (007 T215, feature 009 FR-017).
+      # proposed against the base; a real conflict pushes nothing, starts implement again once,
+      # and goes to a person the second time (007 T215, feature 009 FR-017, incident I-96).
       - name: Publish the agent's change
         id: publish
         if: steps.agent-output.outputs.output-file != ''
@@ -310,6 +310,7 @@ jobs:
           BRANCH: "agent/${{ inputs.issue-number }}-${{ github.run_id }}/${{ env.WORK_BRANCH }}"
           PUSHED_PREFIX: "agent/${{ inputs.issue-number }}-${{ github.run_id }}/"
           TITLE_PREFIX: "[bot] "
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash ./.github/actions/implement/recover-stale-patch/recover-stale-patch.sh
       # Before anything is linked or stamped: a pull request that closes its issue by
       # keyword, carries a name nothing recognises, or was recreated at its base is not the

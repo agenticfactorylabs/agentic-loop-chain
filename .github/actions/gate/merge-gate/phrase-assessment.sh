@@ -57,7 +57,7 @@ if [ "${PROMOTION:-false}" = true ]; then
   {
     echo "subject_clause=promotes a set of changes, one of which is issue **#${ISSUE}**"
     echo "promotion_note<<EOF_NOTE"
-    echo "This is a **promotion**. Its head is a snapshot of the stage below, so it carries several changes, each of which already passed this gate on its way to that stage; its body names every issue it carries. You are not re-assessing them one by one. What you are assessing is the promotion itself: that CI is green on the combination, that nothing in the diff is a file this repository protects, and that the set is what the body says it is. Post your assessment on this pull request, and do not touch any issue."
+    echo "This is a **promotion**. Its head is a snapshot of the stage below, so it carries several changes, each of which already passed this gate on its way to that stage; its body names every issue it carries. You are not re-assessing them one by one. What you are assessing is the promotion itself: that CI is green on the combination, that nothing in the diff is a file this repository protects, and that the set is what the body says it is. The changelog keeps only its newest entries (20 unless the repository sets otherwise): when a new entry arrives the oldest falls off, on every stage, so an old entry missing from the head is by design and is not a finding (I-95). Post your assessment on this pull request, and do not touch any issue."
     echo "EOF_NOTE"
     echo "context_instruction=There is no issue context on a promotion: it carries several issues, and any one of their acceptance criteria would be the wrong measure for the rest. The diff and the CI conclusion are what you have, and they are what a promotion is assessed on."
   } >> "$GITHUB_OUTPUT"
