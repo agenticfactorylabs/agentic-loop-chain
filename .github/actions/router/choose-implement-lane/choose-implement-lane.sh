@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/router/choose-implement-lane/choose-implement-lane.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+#
+# Choose the implement lane for an issue: the lane it already holds, else the lowest free one, else
+# `issue % LANES` to queue (incident I-71, 08/12/2026). Lanes were `issue % LANES` alone, so on the
+# Manager #725 queued behind #723 and #726 behind #724 while the third lane and four runners sat
+# idle. A concurrency group cannot say "at most N", so N groups stand in for it; this fills them.
+#
+# Which lanes are busy is read from the router's own active runs: the implement caller job is named
+# `call-implement (lane K)`, and a run's title carries its issue as `(#N)` (constitution VI). Two
+# issues classified in the same instant can pick the same free lane; the second then queues behind
+# the first, which is what every issue did before.
+#
+# Environment: ISSUE, LANES, REPO, RUN_ID (this run, never counted), GH_TOKEN (actions: read).
+# Output: lane=K to GITHUB_OUTPUT. Never fails the route: any read that fails falls back to `issue % LANES`.
+set -uo pipefail
+
+: "${ISSUE:?}" "${LANES:?}" "${REPO:?}"
+out="${GITHUB_OUTPUT:-/dev/stdout}"
+fallback=$(( ISSUE % LANES ))
+choose() { echo "lane=$1" >>"$out"; echo "choose-implement-lane: #${ISSUE} -> lane $1 ($2)"; exit 0; }
+[ "$LANES" -gt 1 ] || choose 0 "one lane"
+
+runs=""
+for status in in_progress queued waiting pending; do
+  page="$(gh api "repos/${REPO}/actions/workflows/work-router.yml/runs?status=${status}&per_page=100" \
+    --jq '.workflow_runs[] | "\(.id) \(.display_title)"' 2>/dev/null)" || choose "$fallback" "runs unreadable"
+  runs+="${page}"$'\n'
+done
+
+declare -A busy=()
+while IFS= read -r line; do
+  id="${line%% *}"
+  title="${line#* }"
+  if [ -z "$id" ] || [ "$id" = "${RUN_ID:-}" ]; then continue; fi
+  lanes="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
+    --jq '.jobs[] | select(.status != "completed") | .name | capture("^call-implement \\(lane (?<k>[0-9]+)\\)").k' 2>/dev/null | tr -d '\r' | sort -u)" \
+    || choose "$fallback" "jobs unreadable"
+  for k in $lanes; do
+    case "$title" in *"(#${ISSUE})"*) choose "$k" "this issue already holds it" ;; esac
+    busy["$k"]=1
+  done
+done <<<"$runs"
+
+for ((k = 0; k < LANES; k++)); do
+  [ -n "${busy[$k]:-}" ] || choose "$k" "free"
+done
+choose "$fallback" "every lane busy; queued"
