@@ -277,6 +277,33 @@ The merge gate has spent its $attempts attempts on this pull request's current C
     echo "::warning::PR #$pr: could not say it is stranded; the review label still marks it."
 }
 
+# When the gate installed on the default branch last changed, or nothing. A budget spent by an older
+# gate is not this gate's: three crashes in eleven minutes on a fault a reinstall then fixed parked
+# four Manager pull requests for a person, and with them every issue queued behind them, until
+# someone took the label off by hand (incident I-76, 08/12/2026).
+gate_installed_at() {
+  gh api "repos/$REPO/commits?sha=${DEFAULT_BRANCH}&path=.github/workflows/agent-merge-gate.lock.yml&per_page=1" \
+    --jq '.[0].commit.committer.date // ""' 2>/dev/null | tr -d '\r' || true
+}
+
+# Takes back the hand-over a spent budget made (the review label on the pull request and every
+# issue it carries), once, saying why. A person's change request never reaches here: the sweep
+# leaves those alone before it counts attempts.
+unpark_for_new_gate() {
+  local pr="$1" installed="$2" subject
+  {
+    printf '%s\n' "$pr"
+    pr_issues "$pr"
+  } | while IFS= read -r subject; do
+    [ -n "$subject" ] || continue
+    gh issue edit "$subject" --repo "$REPO" --remove-label "${REVIEW_LABEL:-review}" >/dev/null 2>&1 ||
+      echo "::warning::#${subject}: could not remove ${REVIEW_LABEL:-review}."
+  done
+  gh pr comment "$pr" --repo "$REPO" --body "<!-- gate-rebudget: ${installed} -->
+The merge gate was reinstalled (${installed}) after its attempts on this pull request ran out, so the new gate gets a fresh budget and the ${REVIEW_LABEL:-review} label it set is taken off." >/dev/null 2>&1 ||
+    echo "::warning::PR #$pr: could not say it was given a fresh budget."
+}
+
 # Decide whether one pull request with a CI verdict gets a gate now, and dispatch it if so.
 # Says what it decided either way, because a sweep's no-action case is per pull request.
 dispatch_gate_if_due() {
@@ -331,9 +358,22 @@ dispatch_gate_if_due() {
   fi
   attempts="$(gate_attempts_since "$pr" "$ci_finished")"
   if [ "${attempts:-0}" -ge "$MERGE_GATE_ATTEMPTS" ]; then
-    echo "PR #$pr already consumed $attempts gate attempts on this CI verdict; parking for review."
-    announce_stranded "$pr" "$attempts"
-    return 0
+    local installed fresh
+    installed="$(gate_installed_at)"
+    fresh="$MERGE_GATE_ATTEMPTS"
+    if [ -n "$installed" ] && [[ "$installed" > "$ci_finished" ]]; then
+      fresh="$(gate_attempts_since "$pr" "$installed")"
+    fi
+    if [ "${fresh:-0}" -ge "$MERGE_GATE_ATTEMPTS" ]; then
+      echo "PR #$pr already consumed $attempts gate attempts on this CI verdict; parking for review."
+      announce_stranded "$pr" "$attempts"
+      return 0
+    fi
+    if [ "${fresh:-0}" -eq 0 ]; then
+      echo "PR #$pr: its $attempts gate attempts ran out before the gate was reinstalled ($installed); the new gate gets a fresh budget."
+      unpark_for_new_gate "$pr" "$installed"
+    fi
+    attempts="$fresh"
   fi
   # A red CI that is not the change's: the runner went away, or the base is red the same way.
   if [ "$ci_conclusion" = failure ]; then
