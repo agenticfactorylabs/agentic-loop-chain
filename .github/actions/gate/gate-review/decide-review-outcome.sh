@@ -11,15 +11,19 @@
 #     approval that lists a blocker or a major is a request for changes: the rule may make the
 #     verdict stricter than the agent's, never looser (Principle III).
 #   - A request for changes that lists no blocker or major is not an answer, and is invalid.
+#   - A pull request that conflicts with its base is not approved, whatever the agent says: the
+#     forge refuses the merge, and the conflict is apply-review's to resolve. Software Factory
+#     Manager #768 (09/12/2026, incident I-89) was approved twice with `has_conflicts=true`.
 #   - A promotion is not changed by apply-review: it carries changes that each passed the gate,
 #     and a request for changes on it goes to a person instead.
 #   - The rounds are capped. Each change request the gate has already made on this pull request
 #     is one round; at the cap the request goes to a person rather than round again.
 #
 # Inputs: OUTCOME (the validator's), VALID, OUTPUT_FILE, COMMENT_TARGET, PR, PROMOTION,
-# MAX_ROUNDS, GATE_REVIEW_MARKER, REPO, GH_TOKEN.
+# MAX_ROUNDS, GATE_REVIEW_MARKER, REPO, GH_TOKEN, HAS_CONFLICTS.
 # Outputs: outcome, valid, blockers, majors, minors, round (the one a change request would be),
-# why (a sentence when the rule changed the agent's verdict).
+# why (a sentence when the rule changed the agent's verdict), conflict (the change request must
+# ask for the base to be merged in).
 
 set -euo pipefail
 
@@ -45,13 +49,16 @@ serious=$((blockers + majors))
 
 case "$outcome" in
   merge | approve)
-    if [ "$serious" -gt 0 ]; then
+    if [ "${HAS_CONFLICTS:-false}" = true ]; then
+      why="The agent said ${outcome}, but the pull request conflicts with its base, so the forge would refuse the merge; resolving the conflict is a change."
+      outcome=changes
+    elif [ "$serious" -gt 0 ]; then
       why="The agent said ${outcome} and listed ${blockers} blocker(s) and ${majors} major finding(s); those request changes."
       outcome=changes
     fi
     ;;
   changes)
-    if [ "$serious" -eq 0 ]; then
+    if [ "$serious" -eq 0 ] && [ "${HAS_CONFLICTS:-false}" != true ]; then
       why="The agent asked for changes and listed no blocker or major finding, so there is nothing to ask for."
       outcome=invalid
     fi
@@ -82,5 +89,6 @@ fi
   echo "minors=${minors}"
   echo "round=${round}"
   echo "why=${why}"
+  echo "conflict=$([ "$outcome" = changes ] && [ "${HAS_CONFLICTS:-false}" = true ] && echo true || echo false)"
 } >>"$out"
 echo "Review mode: ${outcome} (${blockers} blocker, ${majors} major, ${minors} minor)${why:+. $why}"

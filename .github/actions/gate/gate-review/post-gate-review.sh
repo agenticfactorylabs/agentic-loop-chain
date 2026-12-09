@@ -9,7 +9,8 @@
 # reviews again.
 #
 # Inputs: REPO, PR, GH_TOKEN (the App's), OUTPUT_FILE, COMMENT_TARGET, GATE_REVIEW_MARKER, ROUND,
-# MAX_ROUNDS, RUN_URL. Fails when the forge refuses the review, so the caller can hand the pull
+# MAX_ROUNDS, RUN_URL, CONFLICT and BASE (a conflict with the base is always asked for, whether or
+# not the agent listed it: incident I-89). Fails when the forge refuses the review, so the caller can hand the pull
 # request to a person instead -- a pull request the App opened itself is one it may not review.
 
 set -euo pipefail
@@ -33,6 +34,10 @@ file="$(mktemp)"
   echo "$marker"
   echo "**Merge gate review, round ${ROUND:-1} of ${MAX_ROUNDS:-?}.** The gate does not push in this repository: it asks for what the change needs, apply-review makes it, and the gate reviews again when CI has run. Every blocker and major finding below must be addressed; the minor ones are listed for whoever wants them."
   echo
+  if [ "${CONFLICT:-false}" = true ]; then
+    echo "- [blocker] This pull request conflicts with its base \`${BASE:-the base branch}\` -- merge \`origin/${BASE:-<base>}\` into the branch (never rebase), resolve every conflict deliberately, and run the verification commands."
+    echo
+  fi
   printf '%s\n' "$findings"
   echo
   echo "[View this workflow run](${RUN_URL:-})"

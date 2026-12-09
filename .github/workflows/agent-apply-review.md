@@ -352,7 +352,7 @@ jobs:
           issue-number: ${{ needs.subject.outputs.issue }}
           body: |
             <!-- agent-retry-pending: apply-review credits -->
-            The agent did not start: this repository has used its daily AI-credit allowance (${{ needs.activation.outputs.daily_ai_credits_total }} of ${{ needs.activation.outputs.daily_ai_credits_threshold }}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Nothing is wrong with pull request #${{ needs.subject.outputs.pr }}. Its change request stays open, and the belt starts apply-review on it again; raise the variable to allow more today.
+            The agent did not start: this repository has used its daily AI-credit allowance (${{ needs.activation.outputs.daily_ai_credits_total }} of ${{ needs.activation.outputs.daily_ai_credits_threshold }}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Nothing is wrong with pull request #${{ needs.subject.outputs.pr }}. Its change request stays open, and the belt starts apply-review on it again; raise that setting to allow more today.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
 if: needs.subject.outputs.found == 'true'
