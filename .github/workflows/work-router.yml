@@ -59,6 +59,9 @@ run-name: >-
   && inputs.operation == 'merge-gate'
   && format('Working (Merge Gate): PR #{0}', inputs.pr-number)
   || github.event_name == 'workflow_dispatch'
+  && inputs.operation == 'apply-review'
+  && format('Working (Apply Review): PR #{0}', inputs.pr-number)
+  || github.event_name == 'workflow_dispatch'
   && format('dispatch: {0}', inputs.operation)
   || github.event_name == 'schedule'
   && format('schedule {0}', github.event.schedule)
@@ -1376,6 +1379,13 @@ jobs:
             RETRY_ATTEMPTS="5" BOT_LOGIN="agenticfactorylabs-loop[bot]" \
             bash ./.github/actions/belt/retry-pending/restart-orphans.sh ||
             echo "::warning::The refine orphan restart did not finish; the merge-gate sweep below still runs."
+          # A change request apply-review never answered: its run stopped for a reason that passes
+          # (the daily AI-credit allowance, a dropped dispatch), and only the review event ever
+          # started it (incident I-86).
+          RETRY_LANE=apply-review BRANCH_STEM="agent/" BOT_LOGIN="agenticfactorylabs-loop[bot]" \
+            RETRY_AFTER_MINUTES="6" \
+            bash ./.github/actions/belt/retry-pending/retry-pending.sh ||
+            echo "::warning::The apply-review retry did not finish; the merge-gate sweep below still runs."
           # The pending-PR label.s only exit is stage-merge on the close event; a lost event or a failed
           # step left the issue "in flight" for ever (FR-141).
           BOT_LOGIN="agenticfactorylabs-loop[bot]" \
