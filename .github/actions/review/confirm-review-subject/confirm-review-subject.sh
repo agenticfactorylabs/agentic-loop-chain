@@ -55,6 +55,9 @@ fi
 # and counting them all would let two bots answer each other for ever. The gate caps its own
 # rounds, so the exchange ends with a person if it does not end clean.
 export GATE_REVIEW_MARKER="${GATE_REVIEW_MARKER:-<!-- agent-merge-gate-review -->}"
+# The gate's change request is a comment review on a pull request the App opened itself, which the
+# forge will not let it request changes on (incident I-93): a marked bot review counts in either
+# state, a person's only when it requests changes.
 # The dollar signs are GraphQL and jq variables, not the shell's.
 # shellcheck disable=SC2016
 threads=$(gh api graphql -f query='
@@ -63,8 +66,8 @@ threads=$(gh api graphql -f query='
       pullRequest(number:$number) {
         headRefOid
         reviewThreads(first:100) { nodes { id isResolved isOutdated } }
-        reviews(last:30, states:CHANGES_REQUESTED) {
-          nodes { id body author { __typename login } commit { oid } }
+        reviews(last:30, states:[CHANGES_REQUESTED, COMMENTED]) {
+          nodes { id state body author { __typename login } commit { oid } }
         }
       }
     }
@@ -74,7 +77,7 @@ threads=$(gh api graphql -f query='
           | .headRefOid as $head
           | [.reviewThreads.nodes[] | select(.isResolved == false and .isOutdated == false)]
             + ([.reviews.nodes[]
-                | select((.author.__typename == "User"
+                | select((.author.__typename == "User" and (.state // "CHANGES_REQUESTED") == "CHANGES_REQUESTED"
                           or (.author.__typename == "Bot" and ((.body // "") | contains(env.GATE_REVIEW_MARKER // "<!-- agent-merge-gate-review -->"))))
                          and .commit.oid == $head
                          and ((.body // "") | test("\\S")))]

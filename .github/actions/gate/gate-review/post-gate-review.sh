@@ -11,7 +11,15 @@
 # Inputs: REPO, PR, GH_TOKEN (the App's), OUTPUT_FILE, COMMENT_TARGET, GATE_REVIEW_MARKER, ROUND,
 # MAX_ROUNDS, RUN_URL, CONFLICT and BASE (a conflict with the base is always asked for, whether or
 # not the agent listed it: incident I-89). Fails when the forge refuses the review, so the caller can hand the pull
-# request to a person instead -- a pull request the App opened itself is one it may not review.
+# request to a person instead.
+#
+# A pull request the App opened itself is one the forge will not let it request changes on ("Can
+# not request changes on your own pull request"). Since the move to one App per organisation
+# (decision D19) that is every pull request implement opens, so every change request was refused
+# and every `changes` verdict went to a person (incident I-93, Software Factory Manager #864). The
+# same findings then go in as a review comment: it carries the marker, the router sends its
+# submission to apply-review like any review, and apply-review, the round count and the belt's
+# retry count the gate's marked comment review as its change request.
 
 set -euo pipefail
 
@@ -43,6 +51,19 @@ file="$(mktemp)"
   echo "[View this workflow run](${RUN_URL:-})"
 } >"$file"
 
-gh pr review "$PR" --repo "$REPO" --request-changes --body-file "$file" >/dev/null
+if refusal="$(gh pr review "$PR" --repo "$REPO" --request-changes --body-file "$file" 2>&1 >/dev/null)"; then
+  echo "Requested changes on PR #${PR} (round ${ROUND:-1} of ${MAX_ROUNDS:-?})."
+else
+  case "$refusal" in
+    *"own pull request"*)
+      gh pr review "$PR" --repo "$REPO" --comment --body-file "$file" >/dev/null
+      echo "The forge refused a change request on the App's own PR #${PR}, so the findings went in as the gate's review comment (round ${ROUND:-1} of ${MAX_ROUNDS:-?}, incident I-93)."
+      ;;
+    *)
+      printf '%s\n' "$refusal" >&2
+      rm -f "$file"
+      exit 1
+      ;;
+  esac
+fi
 rm -f "$file"
-echo "Requested changes on PR #${PR} (round ${ROUND:-1} of ${MAX_ROUNDS:-?})."
