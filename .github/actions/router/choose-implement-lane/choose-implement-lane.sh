@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/router/choose-implement-lane/choose-implement-lane.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
-# Choose the implement lane for an issue: the lane it already holds, else the lowest free one, else
-# `issue % LANES` to queue (incident I-71, 08/12/2026). Lanes were `issue % LANES` alone, so on the
-# Manager #725 queued behind #723 and #726 behind #724 while the third lane and four runners sat
-# idle. A concurrency group cannot say "at most N", so N groups stand in for it; this fills them.
+# Choose the implement lane for an issue: the lane it already holds, else the least loaded one, a
+# lane's load being the runs that hold or wait on it; ties go to the first from `issue % LANES`
+# onwards (incident I-71, 08/12/2026). Lanes were `issue % LANES` alone, so on the Manager #725
+# queued behind #723 and #726 behind #724 while the third lane and four runners sat idle. Then the
+# lowest free lane won every tie, so a burst of dispatches in the same minutes all saw lane 1 free
+# and all took it: nine queued there one behind another for two and a half hours while lanes 0 and 2
+# served newer work (incident I-97, Manager #897, 09/12/2026). A concurrency group cannot say "at
+# most N", so N groups stand in for it; this spreads work across them.
 #
 # Which lanes are busy is read from the router's own active runs: the implement caller job is named
 # `call-implement (lane K)`, and a run's title carries its issue as `(#N)` (constitution VI). Two
@@ -28,7 +32,7 @@ for status in in_progress queued waiting pending; do
   runs+="${page}"$'\n'
 done
 
-declare -A busy=()
+declare -A load=()
 while IFS= read -r line; do
   id="${line%% *}"
   title="${line#* }"
@@ -40,11 +44,18 @@ while IFS= read -r line; do
     # A dispatched run is titled `Working (Implement): #N`, a labelled one `...: <title> (#N)`; the
     # first form never matched, so a second run for an issue took a free lane (incident I-81).
     case "$title" in *"(#${ISSUE})" | *": #${ISSUE}") choose "$k" "this issue already holds it" ;; esac
-    busy["$k"]=1
+    load["$k"]=$(( ${load[$k]:-0} + 1 ))
   done
 done <<<"$runs"
 
+least=""
 for ((k = 0; k < LANES; k++)); do
-  [ -n "${busy[$k]:-}" ] || choose "$k" "free"
+  if [ -z "$least" ] || [ "${load[$k]:-0}" -lt "$least" ]; then least="${load[$k]:-0}"; fi
 done
-choose "$fallback" "every lane busy; queued"
+for ((i = 0; i < LANES; i++)); do
+  k=$(( (fallback + i) % LANES ))
+  if [ "${load[$k]:-0}" -eq "$least" ]; then
+    if [ "$least" -eq 0 ]; then choose "$k" "free"; fi
+    choose "$k" "every lane busy; queued where ${least} run(s) hold or wait"
+  fi
+done
