@@ -37,7 +37,9 @@ while IFS= read -r line; do
     --jq '.jobs[] | select(.status != "completed") | .name | capture("^call-implement \\(lane (?<k>[0-9]+)\\)").k' 2>/dev/null | tr -d '\r' | sort -u)" \
     || choose "$fallback" "jobs unreadable"
   for k in $lanes; do
-    case "$title" in *"(#${ISSUE})"*) choose "$k" "this issue already holds it" ;; esac
+    # A dispatched run is titled `Working (Implement): #N`, a labelled one `...: <title> (#N)`; the
+    # first form never matched, so a second run for an issue took a free lane (incident I-81).
+    case "$title" in *"(#${ISSUE})" | *": #${ISSUE}") choose "$k" "this issue already holds it" ;; esac
     busy["$k"]=1
   done
 done <<<"$runs"
