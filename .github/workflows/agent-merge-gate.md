@@ -1193,28 +1193,14 @@ checkout:
 # Rung 3. The diff is what the risk assessment reads, and the failing logs are what a fix
 # starts from. Both are known from the inputs, so neither costs the agent a turn.
 steps:
-  # gh-aw checks out the router's ref. Its own "Checkout PR branch" step runs only when the event
-  # carries a pull request, which a router dispatch does not, so the agent would start on main.
-  # apply-agent-output fast-forwards origin/<branch> to the bundle tip and refuses anything else,
-  # and gh-aw builds that bundle from what the agent committed on top of the checkout; both need
-  # the agent to start on the branch it pushes to.
+  # gh-aw checks out the router's ref, so a dispatched agent would start on main; the script puts
+  # it on the branch it pushes to, with the run's token for that git alone (I-72, I-90).
   - name: Check out the pull request branch
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       PR: ${{ needs.subject.outputs.pr }}
-    run: |
-      set -euo pipefail
-      # A persistent runner's workspace can be a blob-less partial clone a sparse checkout left
-      # behind (incident I-72): switching branches then fetches the missing blobs, and gh-aw has
-      # already removed the checkout's credentials, so the switch died with "could not read
-      # Username". This step's git alone gets the run's token, masked and never written to disk.
-      basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-      echo "::add-mask::$basic"
-      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
-      branch=$(gh pr view "$PR" --repo "$REPO" --json headRefName --jq '.headRefName')
-      git switch --track "origin/$branch" 2>/dev/null || git switch "$branch"
-      echo "On $(git branch --show-current) at $(git rev-parse --short HEAD)"
+    run: bash ./.github/actions/forge/switch-to-pr-branch/switch-to-pr-branch.sh
   # A promotion has no single issue whose acceptance criteria are the thing to check, so
   # the first of several would be a context that is wrong about the rest. What it is assessed
   # against is the diff and CI, which the next step fetches (FR-056).
