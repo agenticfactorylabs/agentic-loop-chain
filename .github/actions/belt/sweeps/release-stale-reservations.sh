@@ -21,7 +21,8 @@
 # The run gate matched `#N` anywhere in a run title, which is every route: a live triage or
 # merge-gate run for the issue kept an abandoned implement reservation alive. It now counts
 # implement runs only, by the two shapes an implement run name takes, anchored to the end of the
-# title -- the same rule the duplicate guard uses. A pre-filter like the others (decision D4): the
+# title -- the same rule the duplicate guard uses, read by status so a long run is not missed
+# (incident I-82). A pre-filter like the others (decision D4): the
 # linkage record above is what decides, and a live implement run only defers the sweep to its next
 # pass.
 #
@@ -37,12 +38,12 @@ gh issue list --repo "$REPO" --label "$WORKING_LABEL" --state open --limit 100 \
   while IFS= read -r issue; do
     [ -n "$issue" ] || continue
 
-    live=$(gh api "repos/$REPO/actions/runs?per_page=100" \
-      --jq "[.workflow_runs[]
-        | select(.status == \"queued\" or .status == \"in_progress\" or .status == \"pending\" or .status == \"waiting\")
-        | $(run_title_filter implement "$issue")
-      ] | length" 2>/dev/null || echo 1)
-    [ "${live:-1}" -eq 0 ] || continue
+    # The router's runs by status, through loop-rules' run_in_flight. This read the latest hundred
+    # runs of every workflow and picked the live ones out: a served repository makes a hundred runs
+    # in under an hour, so an implement run working for longer fell off the page and its
+    # reservation was cleared under it, and the belt started the issue a second time (incident
+    # I-82, Software Factory Manager #720, 09/12/2026).
+    if run_in_flight implement "$issue"; then continue; fi
 
     # GITHUB_OUTPUT is set inside a step and the script appends there when it is,
     # so it has to be pointed at stdout to be read here. Otherwise this captures
