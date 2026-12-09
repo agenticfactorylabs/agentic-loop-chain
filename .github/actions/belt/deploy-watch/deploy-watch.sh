@@ -75,6 +75,7 @@ for environment in "${environments[@]}"; do
   reason=""
   detail=""
   link=""
+  issue="$(open_issue "$environment" || true)"
   if [ -z "$latest" ]; then
     echo "'$environment' has no deployment on record yet."
   else
@@ -98,14 +99,18 @@ for environment in "${environments[@]}"; do
     esac
 
     # The deploy branch's head should have a deployment of its own once it has had time to start.
+    # The time is the head's, so a new commit restarts the clock -- which is right for a healthy
+    # environment, and wrong for one already behind: Software Factory Manager production ran a
+    # commit from 04/12 for five days, and the watch closed its issue as healthy the moment a fresh
+    # commit landed (incident I-91, 09/12/2026). With an issue open, the head must deploy first.
     if [ -z "$reason" ] && [ -n "$branch" ] && [ "$expect" -gt 0 ]; then
       head="$(gh api "repos/$REPO/commits/$branch" --jq '[.sha, .commit.committer.date] | @tsv' 2>/dev/null || true)"
       if [ -n "$head" ]; then
         IFS=$'\t' read -r head_sha head_date <<<"$head"
-        if [ "$head_sha" != "$sha" ] && [ "$(minutes_since "$head_date")" -ge "$expect" ] &&
+        if [ "$head_sha" != "$sha" ] && { [ "$(minutes_since "$head_date")" -ge "$expect" ] || [ -n "$issue" ]; } &&
           [ -z "$(gh api "repos/$REPO/deployments?environment=$enc&sha=$head_sha&per_page=1" --jq '.[0].id // empty' 2>/dev/null || true)" ]; then
           reason="deploy-missing"
-          detail="\`$branch\` is at \`${head_sha:0:7}\` since $head_date, and **$environment** still runs \`${sha:0:7}\`: no deployment of the head has started in ${expect} minutes."
+          detail="\`$branch\` is at \`${head_sha:0:7}\` since $head_date, and **$environment** still runs \`${sha:0:7}\`: no deployment of the head has started."
         fi
       fi
     fi
@@ -118,7 +123,6 @@ for environment in "${environments[@]}"; do
     fi
   fi
 
-  issue="$(open_issue "$environment" || true)"
   if [ -z "$reason" ]; then
     echo "'$environment' is healthy."
     if [ -n "$issue" ]; then
