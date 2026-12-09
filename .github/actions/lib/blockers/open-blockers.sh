@@ -11,6 +11,10 @@
 # waiting for the close held a dependent story for a whole promotion cycle, gates included,
 # after its blocker's code was already in the base branch (incident I-11).
 #
+# A blocker refine split (a split parent) never has a pull request of its own: it has landed when
+# every one of its sub-issues has, by the same test (007 T247: on the Manager, five stories waited
+# a whole promotion cycle behind #714 after its children #725 and #726 had merged into dev).
+#
 # Fails closed: a blocker whose state cannot be read is open, and a merged-pull-request list
 # that cannot be read counts as no merges. Exits non-zero when the body cannot be parsed, so a
 # caller never reads "no blockers" from a parser that did not run.
@@ -41,6 +45,17 @@ for blocker in $blockers; do
     merged_read=true
   fi
   grep -qx "$blocker" <<<"$merged" && continue
+  # A split parent: landed when it has children and each is closed or merged into the base branch.
+  children=$(gh api "repos/$repo/issues/$blocker/sub_issues?per_page=100" --jq '.[] | "\(.number) \(.state)"' 2>/dev/null || true)
+  if [ -n "$children" ]; then
+    all_landed=true
+    while read -r child child_state; do
+      [ -n "$child" ] || continue
+      case "$child_state" in closed | CLOSED) continue ;; esac
+      grep -qx "$child" <<<"$merged" || all_landed=false
+    done <<<"$children"
+    [ "$all_landed" = true ] && continue
+  fi
   open="${open} #${blocker}"
 done
 # Pieces in other members this issue waits on (feature 013 T014, FR-009): `<!-- workstream-depends-on:

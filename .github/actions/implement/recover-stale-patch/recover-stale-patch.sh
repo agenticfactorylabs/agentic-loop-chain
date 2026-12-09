@@ -109,10 +109,25 @@ title="$(jq -r '.title // ""' <<<"$item")"
 case "$title" in "${TITLE_PREFIX:-}"*) ;; *) title="${TITLE_PREFIX:-}${title}" ;; esac
 body_file="$(mktemp)"
 jq -r '.body // ""' <<<"$item" >"$body_file"
-if ! url="$(gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" --title "$title" --body-file "$body_file" 2>&1)"; then
-  echo "::warning::The change is on ${BRANCH}, and its pull request could not be opened (${url}); the open-pushed-change sweep opens it."
-  finish pushed
-fi
+# A forge error on create is often transient, and the sweep that would open it instead waits half an
+# hour for a run to finish (incident I-74: Manager #724 waited 30 minutes on one "Something went
+# wrong"). So: a pull request the failed call opened anyway is used, and the create is tried three
+# times before the sweep is left to it.
+attempt=1
+until url="$(gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" --title "$title" --body-file "$body_file" 2>&1)"; do
+  existing="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url // ""' 2>/dev/null || true)"
+  if [ -n "$existing" ]; then
+    url="$existing"
+    break
+  fi
+  if [ "$attempt" -ge 3 ]; then
+    echo "::warning::The change is on ${BRANCH}, and its pull request could not be opened after ${attempt} attempts (${url}); the open-pushed-change sweep opens it."
+    finish pushed
+  fi
+  echo "::warning::Opening the pull request failed (${url}); trying again."
+  attempt=$((attempt + 1))
+  sleep "${PR_RETRY_SECONDS:-15}"
+done
 pr="${url##*/}"
 echo "Published the change onto ${BRANCH} and opened #${pr} against ${BASE_BRANCH}."
 finish opened "$pr"
