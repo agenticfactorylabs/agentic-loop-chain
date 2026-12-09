@@ -659,6 +659,7 @@ jobs:
       valid: ${{ steps.decide.outputs.valid || steps.validate.outputs.valid }}
       outcome: ${{ steps.decide.outputs.outcome || steps.validate.outputs.outcome }}
       round: ${{ steps.decide.outputs.round }}
+      conflict: ${{ steps.decide.outputs.conflict }}
     steps:
       - name: Checkout workflow actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -704,6 +705,7 @@ jobs:
           OUTPUT_FILE: ${{ steps.output.outputs.output-file }}
           MAX_ROUNDS: ${{ env.PARK_AT_ATTEMPT }}
           GATE_REVIEW_MARKER: ${{ env.GATE_REVIEW_MARKER }}
+          HAS_CONFLICTS: ${{ needs.reserve.outputs.has_conflicts || 'false' }}
         run: bash ./.github/actions/gate/gate-review/decide-review-outcome.sh
   conclude:
     needs: [activation, subject, protected_changes, agent, safe_outputs, validate_output]
@@ -809,6 +811,8 @@ jobs:
           GATE_REVIEW_MARKER: ${{ env.GATE_REVIEW_MARKER }}
           ROUND: ${{ needs.validate_output.outputs.round }}
           MAX_ROUNDS: ${{ env.PARK_AT_ATTEMPT }}
+          CONFLICT: ${{ needs.validate_output.outputs.conflict }}
+          BASE: ${{ needs.subject.outputs.base }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash ./.github/actions/gate/gate-review/post-gate-review.sh
       # The reservation comes off either way: apply-review reserves the issue for itself, and a
@@ -855,7 +859,22 @@ jobs:
           MERGE_METHOD: ${{ env.MERGE_METHOD }}
           MERGEABLE: ${{ steps.preconditions.outputs.mergeable }}
           DEFERRABLE: ${{ steps.preconditions.outputs.deferrable }}
+          CONFLICT: ${{ steps.preconditions.outputs.conflict }}
         run: bash ./.github/actions/gate/merge-gate/decide-gate-actions.sh
+      # The base moved after the verdict and the pull request conflicts now. The gate resolves a
+      # conflict it assesses, so the pull request goes back to it, once per head, rather than to
+      # a person (incident I-89).
+      - name: Return a conflict to the gate
+        id: return
+        if: steps.forge.outputs.return_conflict == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COMMENT_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.subject.outputs.pr }}
+          HEAD_SHA: ${{ needs.subject.outputs.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash ./.github/actions/gate/merge-gate/return-conflict-to-gate.sh
       # Exactly the assessed head: `--match-head-commit` with the subject job's SHA, so a push
       # between the check above and this merge fails the merge rather than landing a head nobody
       # assessed. Reading the head here and passing it back compared the head with itself (FR-155).
@@ -908,6 +927,8 @@ jobs:
           ARMED: ${{ steps.arm.outputs.armed }}
           MERGE_OUTCOME: ${{ steps.merge.outcome }}
           APPLY_OUTCOME: ${{ steps.apply.outcome }}
+          CONFLICT: ${{ steps.preconditions.outputs.conflict }}
+          RETURNED: ${{ steps.return.outputs.returned }}
         run: bash ./.github/actions/gate/merge-gate/decide-gate-actions.sh
       # The verdict is already on the pull request, so a merge that fails here (the head moved,
       # the base moved, the forge said no) left a `merge` verdict newer than CI that no sweep
@@ -1089,7 +1110,7 @@ jobs:
           body: |
             ${{ env.ATTEMPT_MARKER }}
             Attempt ${{ inputs.attempts_so_far || '0' }} of ${{ env.MAX_ATTEMPTS }} on PR #${{ needs.subject.outputs.pr }} ended without an outcome.
-            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Work resumes once the day''s usage is back under it; raise the variable to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
+            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Work resumes once the day''s usage is back under it; raise that setting to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
             The issue keeps `implement`; the merge belt will retry.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       - name: Report the exhausted attempt budget
@@ -1101,7 +1122,7 @@ jobs:
           body: |
             ${{ env.ATTEMPT_MARKER }}
             Attempt ${{ inputs.attempts_so_far || '0' }} of ${{ env.MAX_ATTEMPTS }} on PR #${{ needs.subject.outputs.pr }} ended without an outcome.
-            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Work resumes once the day''s usage is back under it; raise the variable to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
+            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Work resumes once the day''s usage is back under it; raise that setting to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
             The attempt budget for this CI verdict is exhausted. The review label is set: a human must take over.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       - name: Park the issue for a human
