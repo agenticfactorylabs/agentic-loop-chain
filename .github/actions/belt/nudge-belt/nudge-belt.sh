@@ -45,7 +45,13 @@ if [ -n "$latest" ]; then
     finish no-action belt-recent "A belt is already $status; nothing to start."
   fi
   age=$(( (now - $(date -u -d "$created" +%s)) / 60 ))
-  if [ "$age" -lt "$stale" ]; then
+  # A merge is what releases the issues held behind it (their blockers landed), and the belt's
+  # held-for-blockers sweep is what starts them: waiting out the half hour left the runners idle
+  # with the next issues ready (incident I-80, Software Factory Manager #726, 09/12/2026). A belt
+  # already waiting or running is enough, as above.
+  if [ "${MERGED:-false}" = true ]; then
+    echo "A pull request merged, which may release held work; starting a belt though the last started ${age}m ago."
+  elif [ "$age" -lt "$stale" ]; then
     finish no-action belt-recent "The last belt started ${age}m ago (under ${stale}m); nothing to start."
   fi
   echo "The last belt started ${age}m ago; starting one."
