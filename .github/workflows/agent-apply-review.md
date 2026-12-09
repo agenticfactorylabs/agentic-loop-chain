@@ -25,8 +25,9 @@ description: |
   Applies reviewer feedback to an open pull request the bot authored, then pushes the fixes to
   the same branch. Called by the Work Router; does not trigger on public events.
 
-  `target: triggering` is enough for the push here, so unlike the merge gate this needs no
-  wildcard fetch: the event is the pull request and gh-aw has already checked out its head.
+  It is dispatched as often as it is triggered (the belt restarts it, I-86), and a dispatch
+  carries no pull request, so like the merge gate it fetches every branch and switches to the
+  pull request's before the agent starts (incident I-90).
 
 name: "Agent: Apply Review"
 
@@ -386,7 +387,19 @@ permissions: read-all
 
 # Rung 3. A reviewer often makes one point across several comments, so the agent needs the
 # whole conversation, not just the one that triggered it. Fetching all of it is deterministic.
+checkout:
+  fetch: ["*"]
+  fetch-depth: 0
+
 steps:
+  # gh-aw checks out the router's ref. A dispatched apply-review started on main and could not
+  # push its fix: Software Factory Manager #763, 09/12/2026 (incident I-90).
+  - name: Check out the pull request branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ needs.subject.outputs.pr }}
+    run: bash ./.github/actions/forge/switch-to-pr-branch/switch-to-pr-branch.sh
   - name: Load the issue context
     uses: ./.github/actions/forge/load-issue-context
     with:
