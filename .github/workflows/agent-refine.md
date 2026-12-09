@@ -425,7 +425,7 @@ jobs:
           issue-number: ${{ inputs.issue-number }}
           body: |
             <!-- agent-retry-pending: refine ${{ steps.classify.outputs.kind }} -->
-            ${{ steps.classify.outputs.kind == 'credits' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it).', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || steps.classify.outputs.transient == 'true' && format('Refinement ended after {0} minutes on a temporary answer from the model provider (a challenge page or a server error), not a refusal.', steps.classify.outputs.minutes) || format('Refinement ended after {0} minutes without an outcome, which is what a provider outage looks like.', steps.classify.outputs.minutes) }} Nothing is wrong with the issue. It keeps `${{ env.REFINE_LABEL }}`, and the hourly sweep starts it again.
+            ${{ steps.classify.outputs.kind == 'credits' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none).', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || steps.classify.outputs.transient == 'true' && format('Refinement ended after {0} minutes on a temporary answer from the model provider (a challenge page or a server error), not a refusal.', steps.classify.outputs.minutes) || format('Refinement ended after {0} minutes without an outcome, which is what a provider outage looks like.', steps.classify.outputs.minutes) }} Nothing is wrong with the issue. It keeps `${{ env.REFINE_LABEL }}`, and the hourly sweep starts it again.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       - name: Flag for human review
         if: steps.classify.outputs.kind != 'credits' && steps.classify.outputs.kind != 'outage'
@@ -443,7 +443,7 @@ jobs:
           body: |
             ${{ env.REFINE_MARKER }}
             ${{ env.INCOMPLETE_COMMENT }}
-            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Work resumes once the day''s usage is back under it; raise the variable to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
+            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Work resumes once the day''s usage is back under it; raise that setting to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       # A run ending is an event GitHub always delivers; its schedules it does not (FR-116). So
       # each terminal job starts the belt -- queued work, cleared blockers, retries --

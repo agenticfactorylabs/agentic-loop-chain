@@ -733,7 +733,7 @@ jobs:
           issue-number: ${{ inputs.issue-number }}
           body: |
             <!-- agent-retry-pending: implement credits -->
-            The agent did not start: this repository has used its daily AI-credit allowance (${{ needs.activation.outputs.daily_ai_credits_total }} of ${{ needs.activation.outputs.daily_ai_credits_threshold }}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Nothing is wrong with the issue. It keeps `implement`, and the hourly sweep starts it again; raise the variable to allow more today.
+            The agent did not start: this repository has used its daily AI-credit allowance (${{ needs.activation.outputs.daily_ai_credits_total }} of ${{ needs.activation.outputs.daily_ai_credits_threshold }}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Nothing is wrong with the issue. It keeps `implement`, and the hourly sweep starts it again; raise that setting to allow more today.
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       - name: Release the selected issue
         if: steps.decide.outputs.retry != 'true' && steps.decide.outputs.deferred != 'true'
@@ -760,7 +760,7 @@ jobs:
           body: |
             ${{ env.IMPLEMENT_MARKER }}
             ${{ env.INCOMPLETE_COMMENT }}
-            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable sets it). Work resumes once the day''s usage is back under it; raise the variable to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
+            ${{ needs.activation.outputs.daily_ai_credits_exceeded == 'true' && format('The agent did not start: this repository has used its daily AI-credit allowance ({0} of {1}; the profile setting `budgets.maxDailyAiCredits` sets it, or the `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` repository variable when the profile sets none). Work resumes once the day''s usage is back under it; raise that setting to allow more.', needs.activation.outputs.daily_ai_credits_total, needs.activation.outputs.daily_ai_credits_threshold) || '' }}
             [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
       # A run ending is an event GitHub always delivers; its schedules it does not (FR-116). So
       # each terminal job starts the belt -- queued work, cleared blockers, retries --

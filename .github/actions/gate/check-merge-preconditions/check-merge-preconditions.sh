@@ -8,7 +8,7 @@
 # state is read first, and a refusal becomes a review with a sentence rather than an attempt
 # with a stack trace.
 #
-# Writes `mergeable=`, `deferrable=` and `refusal=` to $GITHUB_OUTPUT. The caller decides
+# Writes `mergeable=`, `deferrable=`, `conflict=` and `refusal=` to $GITHUB_OUTPUT. The caller decides
 # what to do with a false, because the gate and the output applier label different things.
 #
 # `deferrable` is the third answer, and it exists because `BLOCKED` is not a refusal aimed at
@@ -55,6 +55,7 @@ if ! [[ "${HEAD_SHA:-}" =~ ^[0-9a-fA-F]{40}$ ]]; then
   {
     echo "mergeable=false"
     echo "deferrable=false"
+    echo "conflict=false"
     echo "refusal=the gate has no record of which commit it assessed, and nothing is merged without one."
   } >>"${GITHUB_OUTPUT:-/dev/stdout}"
   echo "PR #${PR_NUMBER} will not be merged: no assessed head was given ('${HEAD_SHA:-}')."
@@ -65,6 +66,7 @@ refuse() {
   {
     echo "mergeable=false"
     echo "deferrable=false"
+    echo "conflict=${2:-false}"
     echo "refusal=$1"
   } >>"${GITHUB_OUTPUT:-/dev/stdout}"
   echo "PR #${PR_NUMBER} will not be merged: $1"
@@ -76,6 +78,7 @@ defer() {
   {
     echo "mergeable=false"
     echo "deferrable=true"
+    echo "conflict=false"
     echo "refusal=$1"
   } >>"${GITHUB_OUTPUT:-/dev/stdout}"
   echo "PR #${PR_NUMBER} is not mergeable yet: $1"
@@ -95,7 +98,8 @@ fi
 
 case "$state" in
   DIRTY)
-    refuse "it conflicts with its base branch, and a conflict the gate could not resolve is a person's to resolve."
+    # `conflict=true`: the base moved after the verdict, and the gate takes it back (I-89).
+    refuse "it conflicts with its base branch, and a conflict the gate could not resolve is a person's to resolve." true
     ;;
   DRAFT)
     refuse "it is a draft, and the forge refuses to merge one."
@@ -129,6 +133,7 @@ fi
 {
   echo "mergeable=true"
   echo "deferrable=false"
+  echo "conflict=false"
   echo "refusal="
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
 echo "PR #${PR_NUMBER} may be merged: the forge reports ${state}."
