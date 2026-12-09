@@ -159,6 +159,9 @@ jobs:
       issues: read
       pull-requests: read
       actions: read
+      # A gate dispatched without CI's verdict (the belt's sweep) reads the required check run
+      # itself; without this the read was a 403 on every retry (incident I-73, Manager #731).
+      checks: read
     outputs:
       found: ${{ steps.subject.outputs.found }}
       why_not: ${{ steps.subject.outputs.why-not }}
@@ -1163,6 +1166,13 @@ steps:
       PR: ${{ needs.subject.outputs.pr }}
     run: |
       set -euo pipefail
+      # A persistent runner's workspace can be a blob-less partial clone a sparse checkout left
+      # behind (incident I-72): switching branches then fetches the missing blobs, and gh-aw has
+      # already removed the checkout's credentials, so the switch died with "could not read
+      # Username". This step's git alone gets the run's token, masked and never written to disk.
+      basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+      echo "::add-mask::$basic"
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
       branch=$(gh pr view "$PR" --repo "$REPO" --json headRefName --jq '.headRefName')
       git switch --track "origin/$branch" 2>/dev/null || git switch "$branch"
       echo "On $(git branch --show-current) at $(git rev-parse --short HEAD)"
