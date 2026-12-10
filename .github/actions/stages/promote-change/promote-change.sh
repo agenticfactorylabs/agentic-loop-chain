@@ -136,7 +136,30 @@ if [ "${#stages[@]}" -lt 2 ]; then
   report_and_exit
 fi
 
-# soak_for and duration_seconds are in lib/stages, shared with the belt's due-promotion sweep (FR-185).
+# The soak a stage demands, from `stage=duration` pairs. An absent entry is no soak.
+soak_for() {
+  local stage="$1" pair
+  while IFS= read -r pair; do
+    [ -n "$pair" ] || continue
+    case "$pair" in
+      "${stage}="*) printf '%s' "${pair#*=}"; return 0 ;;
+    esac
+  done < <(printf '%s\n' "${SOAK:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  printf '0'
+}
+
+# `30m`, `48h`, `5d` in seconds. The schema has already refused anything else.
+duration_seconds() {
+  local value="${1:-0}" number unit
+  number="${value%[a-z]}"
+  unit="${value##*[0-9]}"
+  case "$unit" in
+    m) echo $((number * 60)) ;;
+    h) echo $((number * 3600)) ;;
+    d) echo $((number * 86400)) ;;
+    *) echo 0 ;;
+  esac
+}
 
 # The commits this change is made of, which is a different question per merge method
 # (FR-032). None of them is "the commits on the branch": promotion force-pushes branches,

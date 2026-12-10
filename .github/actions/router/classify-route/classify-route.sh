@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/router/classify-route/classify-route.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/router/classify-route/classify-route.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 # Classify one GitHub event into exactly one route. Pure: no network, no gh calls, so
 # verify-route-matrix.sh can source this file and exercise the same code the router runs.
 #
@@ -45,7 +45,7 @@ readonly BELT_CRON="23 * * * *"
 # The fifth clock, and the only one a profile can switch off: a trunk repository has no
 # later stage to promote into, so the projector writes no value and this line disappears
 # with it (FR-031).
-readonly PROMOTE_CRON="41 * * * *"
+readonly PROMOTE_CRON="*/30 * * * *"
 # The sixth, and switched off by the same fact: a repository with one branch has no stage
 # that can fall behind another, so there is nothing to carry back down (FR-079).
 # Whether the merge gate also assesses people's pull requests, advise-only (feature 007 X11,

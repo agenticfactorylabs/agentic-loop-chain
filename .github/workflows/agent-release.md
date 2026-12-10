@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-release.md. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-release.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   GIT_AUTHOR_NAME: "agenticfactorylabs-loop[bot]"
   GIT_AUTHOR_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
