@@ -55,12 +55,18 @@ is_installed() {
 
 installed=()
 other=""
+same=0
 changelog_differs=false
 while IFS= read -r file; do
   [ -n "$file" ] || continue
   # The same content on both sides -- an install that landed on each stage alike -- is no
-  # divergence at all.
-  git diff --quiet HEAD "$TARGET_REF" -- "$file" && continue
+  # divergence at all. It is still counted: without the target as a parent, the pull request's
+  # diff runs from the old merge base and shows these files as changes it carries, which asks a
+  # person to approve a loop release again on every stage it already landed on (007 T281).
+  if git diff --quiet HEAD "$TARGET_REF" -- "$file"; then
+    same=$((same + 1))
+    continue
+  fi
   if [ -n "$path" ] && [ "$file" = "$path" ]; then
     changelog_differs=true
   elif is_installed "$file"; then
@@ -74,14 +80,14 @@ if [ -n "$other" ]; then
   echo "${target_name} has changes the snapshot does not besides the loop's install (${other# }); leaving them to the pull request."
   exit 0
 fi
-# Nothing of the install differs: a changelog alone is the changelog fold's.
-[ "${#installed[@]}" -gt 0 ] || exit 0
+# Nothing of the install differs and nothing landed alike: a changelog alone is the changelog fold's.
+[ "${#installed[@]}" -gt 0 ] || [ "$same" -gt 0 ] || exit 0
 
 # The side that installed last, by the newest commit that touched any of these files.
 ours_at="$(git log -1 --format=%ct HEAD -- "${installed[@]}" 2>/dev/null || echo 0)"
 theirs_at="$(git log -1 --format=%ct "$TARGET_REF" -- "${installed[@]}" 2>/dev/null || echo 0)"
 winner=HEAD
-if [ "${theirs_at:-0}" -ge "${ours_at:-0}" ]; then winner="$TARGET_REF"; fi
+if [ "${#installed[@]}" -gt 0 ] && [ "${theirs_at:-0}" -ge "${ours_at:-0}" ]; then winner="$TARGET_REF"; fi
 
 if [ "$winner" = "$TARGET_REF" ]; then
   for file in "${installed[@]}"; do
@@ -114,4 +120,4 @@ commit="$(GIT_AUTHOR_NAME="$author" GIT_AUTHOR_EMAIL="${author}@users.noreply.gi
   GIT_COMMITTER_NAME="$author" GIT_COMMITTER_EMAIL="${author}@users.noreply.github.com" \
   git commit-tree "$tree" -p HEAD -p "$TARGET_REF" -m "$message")"
 git reset --quiet --soft "$commit"
-echo "Folded ${target_name}'s loop install into the promotion head (${commit:0:8}); ${#installed[@]} installed file(s) taken from ${from}."
+echo "Folded ${target_name}'s loop install into the promotion head (${commit:0:8}); ${#installed[@]} installed file(s) taken from ${from}, ${same} already the same on both."
