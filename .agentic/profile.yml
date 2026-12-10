@@ -101,15 +101,15 @@ audit:
   cronSlot: 3
 
 # The router's clocks. This repository is public, so hosted minutes cost nothing, and the
-# clocks that run no model are on: promotion is what this repository exists to watch, and a
-# chain whose promote clock is off promotes only when somebody remembers to dispatch it.
+# clocks that run no model are on. Promotion has no clock: since 10/12/2026 the belt compares
+# the stages and starts promote when a change waits (007 FR-185), which is what this
+# repository exists to watch, so the promote line is left out and the default is no clock.
 # The agent-driven clocks stay off, because those spend the model key.
 crons:
   audit: off
   auditClose: off
   cleanupArtifacts: off
   belt: "23 * * * *"
-  promote: "41 * * * *"
   syncStages: off
 
 constitution:
