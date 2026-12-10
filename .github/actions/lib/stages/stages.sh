@@ -15,29 +15,3 @@ patch_ids_of() {
     git show "$sha" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1
   done
 }
-
-# The soak a stage demands, from `stage=duration` pairs. An absent entry is no soak.
-# Reads SOAK. Shared by promote-change and the belt's due-promotion sweep (007 FR-185).
-soak_for() {
-  local stage="$1" pair
-  while IFS= read -r pair; do
-    [ -n "$pair" ] || continue
-    case "$pair" in
-      "${stage}="*) printf '%s' "${pair#*=}"; return 0 ;;
-    esac
-  done < <(printf '%s\n' "${SOAK:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-  printf '0'
-}
-
-# `30m`, `48h`, `5d` in seconds. The schema has already refused anything else.
-duration_seconds() {
-  local value="${1:-0}" number unit
-  number="${value%[a-z]}"
-  unit="${value##*[0-9]}"
-  case "$unit" in
-    m) echo $((number * 60)) ;;
-    h) echo $((number * 3600)) ;;
-    d) echo $((number * 86400)) ;;
-    *) echo 0 ;;
-  esac
-}

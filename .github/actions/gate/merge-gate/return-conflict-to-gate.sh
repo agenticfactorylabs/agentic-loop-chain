@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/merge-gate/return-conflict-to-gate.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/merge-gate/return-conflict-to-gate.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The gate approved a pull request and the forge then said it conflicts: the base moved between
 # the assessment and the merge. That conflict is the loop's, not a person's. The gate resolves a

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/sweeps/merge-unarmed-syncs.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/sweeps/merge-unarmed-syncs.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The belt's sweep for synchronisations the forge would not arm: an open sync pull request into a
 # stage the profile lets the loop merge into unattended, with no auto-merge armed and reported

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/base-churn/notify-base-churn.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/base-churn/notify-base-churn.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Tells the author of base churn which open agent pull requests it invalidated (feature 001
 # T236). On 18/09/2026 `dev` was rebuilt under three working agents in one afternoon -- a stack
