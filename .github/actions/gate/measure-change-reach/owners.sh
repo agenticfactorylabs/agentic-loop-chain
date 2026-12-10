@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/measure-change-reach/owners.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/measure-change-reach/owners.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Who owns the changed paths, by the repository's CODEOWNERS (feature 009 FR-004). Reads paths on
 # stdin, one per line; prints the owners of all of them once each, space separated.

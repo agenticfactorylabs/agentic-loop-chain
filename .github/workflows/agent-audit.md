@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-audit.md. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-audit.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   REPO_RULES: "Read-only repository audit. Report only reproducible, actionable defects with evidence. Look for: architectural layer violations, missing tests, security gaps, performance issues, and documentation drift. Do not modify files, commit, push, or run write operations. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
   REPO_AUDIT_SKILL: repo-audit
