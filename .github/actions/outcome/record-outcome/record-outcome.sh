@@ -110,6 +110,10 @@ readonly REASONS=(
   # is its own vocabulary and belongs in the detail sentence, not in this set -- what
   # this loop did is the same either way, which is hand the issue back.
   pipeline-declined
+  # The implementing agent found a criterion it cannot build or prove without information the
+  # issue and the repository do not hold; its questions went on the issue, which went back to
+  # refine for a person's answer (007 T282, FR-181).
+  needs-information
   # The forge refused a token outright, or its API budget ran out. Both used to read as
   # `timed-out` after an hour of polling an answer that was never coming (007 APP-03, QA-10);
   # an expired key on a served repository in 2026 looked like a quiet day for two months.
