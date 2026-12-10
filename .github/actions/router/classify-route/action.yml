@@ -72,6 +72,9 @@ runs:
         EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
         COMMENT_ON_PR: ${{ github.event.issue.pull_request != '' }}
         COMMENT_SENDER_TYPE: ${{ github.event.comment.user.type }}
+        # A person's approval goes to the gate, anything else in a review to apply-review (I-100).
+        REVIEW_STATE: ${{ github.event.review.state }}
+        REVIEW_AUTHOR_TYPE: ${{ github.event.review.user.type }}
         ACTOR: ${{ github.actor }}
         RUN_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
