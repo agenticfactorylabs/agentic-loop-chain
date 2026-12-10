@@ -1934,6 +1934,101 @@ fi
 # work (a person's implement or refine label, a linked pull request): it reads the claim before it
 # reserves and again before it closes a block. Membership is not asked: the workflow token cannot
 # read a private one, and an admin's request was closed for it (007 T226).
+echo "── Every worker's instructions ───────────────────────────────────────────"
+# Every agent worker declares REPO_RULES and tells its agent to adhere to it, the release worker
+# included: the assembled instructions (the worker's own, the toolchain guidance, the documents
+# to read, the adopter's rule) reach the agent only through that line. Triage declared it and never
+# used it, and release had none, so constitution.rules.release reached nothing (feature 014 T015).
+for worker_md in "${GITHUB_DIR}"/workflows/agent-*.md; do
+  [ -f "$worker_md" ] || continue
+  # shellcheck disable=SC2016 # the expression is the literal text the worker must carry
+  if grep_q -E '^  REPO_RULES: ' "$worker_md" && grep_q -F 'Adhere to ${{ env.REPO_RULES }}.' "$worker_md"; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $(basename "$worker_md") does not both declare REPO_RULES and adhere to it (014 FR-007)" >&2
+  fi
+done
+
+# The agent-level input (feature 014 T027): the instructions file is installed with the document
+# instruction in it, and this engine's own mechanism carries it in every compiled worker. Checked
+# where the file is installed; the payload carries its template instead.
+readonly INSTRUCTIONS_MECHANISM="config-prompt"
+INSTRUCTIONS_FILE="${GITHUB_DIR}/agent-instructions/factory.instructions.md"
+if [ -f "$INSTRUCTIONS_FILE" ]; then
+  if grep_q -F 'Before any non-trivial change, read:' "$INSTRUCTIONS_FILE"; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: .github/agent-instructions/factory.instructions.md does not name the documents to read (014 FR-009)" >&2
+  fi
+  case "$INSTRUCTIONS_MECHANISM" in
+    config-prompt) INSTRUCTIONS_NEEDLE='Before any non-trivial change, read:' ;;
+    append-args) INSTRUCTIONS_NEEDLE='--append-system-prompt' ;;
+    instructions-dir-env) INSTRUCTIONS_NEEDLE='COPILOT_CUSTOM_INSTRUCTIONS_DIRS' ;;
+    codex-home-agents) INSTRUCTIONS_NEEDLE='/AGENTS.md"' ;;
+    gemini-home-context) INSTRUCTIONS_NEEDLE='.gemini/GEMINI.md"' ;;
+    *) INSTRUCTIONS_NEEDLE='' ;;
+  esac
+  if [ "$INSTRUCTIONS_MECHANISM" = "config-prompt" ]; then
+    INSTRUCTIONS_TARGETS=("${GITHUB_DIR}/../opencode.ci.json")
+  else
+    INSTRUCTIONS_TARGETS=("${GITHUB_DIR}"/workflows/agent-*.lock.yml)
+  fi
+  INSTRUCTIONS_MISSING=""
+  for target in "${INSTRUCTIONS_TARGETS[@]}"; do
+    [ -f "$target" ] || continue
+    grep_q -F -e "$INSTRUCTIONS_NEEDLE" "$target" || INSTRUCTIONS_MISSING="${INSTRUCTIONS_MISSING} ${target##*/}"
+  done
+  if [ -n "$INSTRUCTIONS_NEEDLE" ] && [ -z "$INSTRUCTIONS_MISSING" ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: this engine's instruction mechanism (${INSTRUCTIONS_MECHANISM}) is missing from:${INSTRUCTIONS_MISSING:- an unknown mechanism} (014 FR-010)" >&2
+  fi
+fi
+
+# No pack writes prose into an agent's input any more (feature 014 FR-016, T030): every sentence is
+# generated from a value. The packs carried ten sentences before 014; each ends in one of these six
+# clauses, listed once, which name no command, so an install for one stack still names no other
+# stack's tools (third-adopter.test.ts). An installed worker, the OpenCode configuration or the
+# instructions file carrying one is an install from an old package or a hand edit. And every agent
+# worker names the documents to read.
+if [ -f "$INSTRUCTIONS_FILE" ]; then
+  RETIRED_PACK_SENTENCES=(
+    "a build that fails only on formatting wastes a whole run."
+    "or each command repeats the work of the one before it."
+    "the second can resolve a different tree than the lockfile under review."
+    "or a second package manager's lockfile appears in the diff."
+    "is not reproducing the change under review."
+    "rather than whatever is on the path."
+  )
+  PACK_PROSE=""
+  for scanned in "${GITHUB_DIR}"/workflows/agent-*.md "${GITHUB_DIR}/../opencode.ci.json" "$INSTRUCTIONS_FILE"; do
+    [ -f "$scanned" ] || continue
+    for sentence in "${RETIRED_PACK_SENTENCES[@]}"; do
+      if grep_q -F -e "$sentence" "$scanned"; then PACK_PROSE="${PACK_PROSE} ${scanned##*/}"; break; fi
+    done
+  done
+  if [ -z "$PACK_PROSE" ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: a pack-authored sentence from before 014 is installed in:${PACK_PROSE}; run update (014 FR-016)" >&2
+  fi
+  NO_DOCUMENTS=""
+  for worker_md in "${GITHUB_DIR}"/workflows/agent-*.md; do
+    [ -f "$worker_md" ] || continue
+    grep -E '^  REPO_RULES: ' "$worker_md" | grep_q -F 'Before any non-trivial change, read:' || NO_DOCUMENTS="${NO_DOCUMENTS} ${worker_md##*/}"
+  done
+  if [ -z "$NO_DOCUMENTS" ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: these workers' REPO_RULES do not name the documents to read:${NO_DOCUMENTS} (014 FR-016)" >&2
+  fi
+fi
+
 if [ -f "${GITHUB_DIR}/workflows/agent-triage.md" ]; then
   TRIAGE_MD="${GITHUB_DIR}/workflows/agent-triage.md"
   AUTHORIZE_SH="${HERE}/../../router/authorize-actor/authorize-actor.sh"
