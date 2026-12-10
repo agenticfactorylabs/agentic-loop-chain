@@ -406,9 +406,27 @@ reinstall_only() {
   done
 }
 
+# The files an open promotion still shows as changes that its target now has byte for byte: a
+# loop release merged into every stage after the snapshot was taken (007 T281). The pull
+# request's diff runs from the old merge base, so it lists them, and the gate's check 5 and the
+# target's own ruleset ask a person to approve, again, a release they already approved
+# (Software Factory Manager #986, #1002, 10/12/2026). Only files under `.github/`, which is what
+# both of those guard. Prints nothing when the head or the target cannot be read.
+landed_alike() {
+  local pr="$1" target="$2" head base file
+  head="refs/remotes/origin/promotion-${pr}"
+  git fetch --no-tags --quiet origin "refs/pull/${pr}/head:${head}" "${target}:refs/remotes/origin/${target}" 2>/dev/null || return 0
+  base="$(git merge-base "$head" "refs/remotes/origin/${target}" 2>/dev/null)" || return 0
+  git diff --name-only "$base" "$head" -- .github 2>/dev/null | while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    git diff --quiet "$head" "refs/remotes/origin/${target}" -- "$file" 2>/dev/null && echo "$file"
+  done
+  return 0
+}
+
 promote_by_snapshot() {
   local index previous next soak_seconds eligible_sha eligible_pr merged_epoch age
-  local superseding superseded_sha superseded_why
+  local superseding superseded_sha superseded_why recut alike
   local listing promoted_before
   local pr merged_at oid had_merge snapshot_branch short carried blocked blockers issue entry issue_shas issue_sha
   local -a commits issues
@@ -438,13 +456,30 @@ promote_by_snapshot() {
     superseding=""
     superseded_sha=""
     superseded_why=""
+    recut=0
+    alike=""
     if [ -n "$open_promotion" ]; then
+      # And one that still shows a loop release its target has since taken (007 T281). Re-cut from
+      # the same commit, it folds the target in (fold-target-install.sh), so the release drops out
+      # of its diff and check 5 and the ruleset fire only for real workflow edits. Only under
+      # `merge`, the one method that keeps that fold; and never a re-cut of a re-cut, so a fold
+      # that could not help does not close and reopen the promotion every run.
+      if [ "${MERGE_METHOD:-rebase}" = merge ]; then
+        case "$(gh pr view "$open_promotion" --repo "$REPO" --json headRefName --jq '.headRefName' 2>/dev/null || true)" in
+          *-recut-*) ;;
+          *) alike="$(landed_alike "$open_promotion" "$next")" ;;
+        esac
+      fi
       if [ "$(promotion_ci_failed "$open_promotion")" = true ]; then
         superseded_why="CI failed here"
         note "Promotion pull request #${open_promotion} into ${next} failed CI; a newer snapshot of ${previous} replaces it (FR-153)."
       elif [ "$(mergeable_state "$open_promotion")" = CONFLICTING ]; then
         superseded_why="It conflicts with \`${next}\`"
         note "Promotion pull request #${open_promotion} into ${next} conflicts with it; a newer snapshot of ${previous} replaces it (I-77)."
+      elif [ -n "$alike" ]; then
+        recut=1
+        superseded_why="It still showed $(echo "$alike" | grep -c .) file(s) under \`.github/\` that \`${next}\` already has, a loop release that landed on both stages after it was taken"
+        note "Promotion pull request #${open_promotion} into ${next} still shows files ${next} already has ($(echo "$alike" | sed -n '1,5p' | paste -sd ' ' -)); it is re-cut so its diff holds only what it promotes (T281)."
       else
         note "Promotion pull request #${open_promotion} into ${next} is still open; nothing else goes to ${next} until it lands."
         skipped_because "already-present"
@@ -505,7 +540,7 @@ promote_by_snapshot() {
 
     # The red promotion already carries this commit: nothing has landed in ${previous} since,
     # the fix included, so a new snapshot would fail the same way.
-    if [ -n "$superseding" ] && [ "$eligible_sha" = "$superseded_sha" ]; then
+    if [ -n "$superseding" ] && [ "$recut" -eq 0 ] && [ "$eligible_sha" = "$superseded_sha" ]; then
       note "Nothing has landed in ${previous} since #${superseding} was opened; it stays open until a fix does."
       skipped_because "already-present"
       continue
@@ -641,6 +676,9 @@ promote_by_snapshot() {
     [ -n "$snapshot_branch" ] || snapshot_branch='promote/{stage}-{sha}'
     snapshot_branch="${snapshot_branch//"{stage}"/"$next"}"
     snapshot_branch="${snapshot_branch//"{sha}"/"$short"}"
+    # A re-cut may take the very commit the promotion it replaces took, whose branch is still on
+    # the forge (nothing deletes one), so it gets a name of its own (T281).
+    [ "$recut" -eq 0 ] || snapshot_branch="${snapshot_branch}-recut-${GITHUB_RUN_ID:-$(date -u +%s)}"
 
     # A head from a previous attempt, still there.
     #
