@@ -13,6 +13,7 @@ env:
   REPO_VERIFY_SKILL: repo-verify
   PLAN_ARCHIVE_SKILL: plan-archive
   IMPLEMENT_LABEL: implement
+  REFINE_LABEL: refine
   WORKING_LABEL: bot-working
   REVIEW_LABEL: review
   PR_PENDING_LABEL: pr-pending
@@ -432,6 +433,47 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           issue-number: ${{ inputs.issue-number }}
           labels: ${{ env.WORKING_LABEL }}
+      # Information the issue does not hold (007 T282, FR-181): the agent's questions go on the
+      # issue, and the issue goes back to refine with `review`, so a person's reply re-refines the
+      # story with the answer and queues the build again. `refine` is added with the workflow
+      # token, which raises no event: added with the App's, the router would start refine before
+      # anyone had answered (constitution VI).
+      - name: Ask for the information the build needs
+        if: steps.pipeline.outputs.information == 'true'
+        uses: ./.github/actions/forge/create-issue-comment
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          body: |
+            <!-- agent-implement-needs-information -->
+            Implementation stopped before a pull request: building or proving this issue needs information that is not in the issue or the repository.
+
+            ${{ steps.pipeline.outputs.questions }}
+
+            Please reply in one comment. Your answer sends the issue back to refinement, which updates the story and queues it for implementation again. If a criterion can only be checked against the live system, say that a person checks it after release.
+
+            [View this workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Send the issue back to refinement
+        if: steps.pipeline.outputs.information == 'true'
+        uses: ./.github/actions/forge/add-issue-labels
+        with:
+          token: ${{ github.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: ${{ env.REFINE_LABEL }}
+      - name: Wait for a person's answer
+        if: steps.pipeline.outputs.information == 'true'
+        uses: ./.github/actions/forge/add-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: ${{ env.REVIEW_LABEL }}
+      - name: Take the issue out of the implement queue until it is answered
+        if: steps.pipeline.outputs.information == 'true'
+        uses: ./.github/actions/forge/remove-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: ${{ env.IMPLEMENT_LABEL }}
       # A declined run hands the issue back: a comment saying why, `review` so a person sees
       # it, and `implement` removed so the issue stops looking queued. Without this a refusal
       # left the issue labelled implement with nothing said, indefinitely (20/11/2026).
@@ -466,11 +508,11 @@ jobs:
         if: always()
         uses: ./.github/actions/outcome/record-outcome
         with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.publish.outputs.pr != '' && 'acted' || steps.publish.outcome == 'failure' && 'failed' || steps.publish.outputs.result == 'conflict' && 'handed-to-human' || steps.pipeline.outputs.declined == 'true' && 'handed-to-human' || 'no-action' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.publish.outputs.pr != '' && 'acted' || steps.publish.outcome == 'failure' && 'invalid-input' || steps.publish.outputs.result == 'conflict' && 'conflict-handed-off' || steps.publish.outputs.result == 'pushed' && 'already-present' || steps.pipeline.outputs.declined == 'true' && 'pipeline-declined' || steps.pipeline.outputs.environment == 'true' && 'egress-blocked' || 'no-eligible-change' }}
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.publish.outputs.pr != '' && 'acted' || steps.publish.outcome == 'failure' && 'failed' || steps.publish.outputs.result == 'conflict' && 'handed-to-human' || steps.pipeline.outputs.declined == 'true' && 'handed-to-human' || steps.pipeline.outputs.information == 'true' && 'handed-to-human' || 'no-action' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.publish.outputs.pr != '' && 'acted' || steps.publish.outcome == 'failure' && 'invalid-input' || steps.publish.outputs.result == 'conflict' && 'conflict-handed-off' || steps.publish.outputs.result == 'pushed' && 'already-present' || steps.pipeline.outputs.declined == 'true' && 'pipeline-declined' || steps.pipeline.outputs.information == 'true' && 'needs-information' || steps.pipeline.outputs.environment == 'true' && 'egress-blocked' || 'no-eligible-change' }}
           route: implement
           subject: ${{ format('#{0}', inputs.issue-number) }}
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.publish.outputs.pr != '' && format('Opened pull request #{0} for this issue.', steps.publish.outputs.pr) || steps.publish.outcome == 'failure' && 'The agent asked for a pull request and its change could not be published; the step''s error says why, and the issue carries the review label.' || steps.publish.outputs.result == 'conflict' && 'The change conflicts with what landed on the branch point while it ran; nothing was pushed and the issue is a person''s.' || steps.publish.outputs.result == 'pushed' && 'This run''s branch was pushed already; the open-pushed-change sweep opens its pull request.' || steps.pipeline.outputs.declined == 'true' && format('The pipeline stopped: {0} in phase {1}, reason {2}. No pull request was requested.', steps.pipeline.outputs.outcome, steps.pipeline.outputs.phase, steps.pipeline.outputs.reason) || 'The run produced no pull request for this issue.' }}"
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.publish.outputs.pr != '' && format('Opened pull request #{0} for this issue.', steps.publish.outputs.pr) || steps.publish.outcome == 'failure' && 'The agent asked for a pull request and its change could not be published; the step''s error says why, and the issue carries the review label.' || steps.publish.outputs.result == 'conflict' && 'The change conflicts with what landed on the branch point while it ran; nothing was pushed and the issue is a person''s.' || steps.publish.outputs.result == 'pushed' && 'This run''s branch was pushed already; the open-pushed-change sweep opens its pull request.' || steps.pipeline.outputs.declined == 'true' && format('The pipeline stopped: {0} in phase {1}, reason {2}. No pull request was requested.', steps.pipeline.outputs.outcome, steps.pipeline.outputs.phase, steps.pipeline.outputs.reason) || steps.pipeline.outputs.information == 'true' && 'The build needs information the issue and the repository do not hold; the questions are on the issue, which went back to refinement for a person''s answer.' || 'The run produced no pull request for this issue.' }}"
       # A run ending is an event GitHub always delivers; its schedules it does not (FR-116). So
       # each terminal job starts the belt -- queued work, cleared blockers, retries --
       # instead of leaving that to a cron that may not fire for hours.
@@ -1003,6 +1045,18 @@ timeout-minutes: 90
      expects you to use good judgment. If two approaches are equally valid, pick one and
      proceed. You can always iterate based on PR feedback.
 
+     A design choice is yours to make; missing information is not. If you find that an
+     acceptance criterion cannot be built, or cannot be proven, without information that is in
+     neither the issue nor the repository (real records or measurements from a running system,
+     a value or rule only a person knows, a credential, how an outside service actually
+     behaves), stop at that point, whatever the phase. Do not guess the data, do not invent a
+     fixture that stands in for it, and do not open a pull request. A criterion under the
+     issue's `## Checked after release` heading is not one of these: a person checks it after
+     release, so build the rest. Call `safeoutputs/report_incomplete` with a `reason` that
+     begins `needs-information:` and then, one per line, each question a person must answer:
+     what is missing, for which criterion, and where it could come from. Write them in plain
+     language; the person answering may not be an engineer.
+
    j. **The pipeline's last line is its answer, and you must read it.** Its report ends
      with exactly one machine-readable line, in this shape:
 
@@ -1102,7 +1156,8 @@ timeout-minutes: 90
    - **`safeoutputs/report_incomplete`**: when the pipeline ended `failed` or `refused`
      (step 3j), with its whole outcome line first in the `reason`; or when infrastructure or tooling
      stops you (for example, the codebase cannot build because of a pre-existing error you
-     cannot fix), with a specific `reason`.
+     cannot fix), with a specific `reason`; or when information is missing (step 3i), with the
+     `needs-information:` reason and its questions.
    - **`safeoutputs/noop`**: only when the issue context shows the work is already done and
      nothing needs to change. Its `message` says what you found.
 

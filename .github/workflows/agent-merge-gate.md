@@ -1405,6 +1405,14 @@ timeout-minutes: 60
    sandbox could not run is ✅ with the note "end-to-end run in CI", and it satisfies acceptance
    criteria that ask for that scenario. When the command is empty, CI ran no end-to-end tests and
    the line is a ⚠️ as above.
+   A third case, for checks a person makes after release: a criterion the issue lists under a
+   `## Checked after release` heading is checked against the live system once the change ships,
+   so it does not hold this pull request. Mark it ✅ with the note "checked after release by a
+   person", and a `Not tested:` line that names only those checks is ✅ too. An acceptance
+   criterion that is unmet because information is missing (real data from a running system, a
+   rule only a person knows), and that the issue does not put under that heading, is a ⚠️: say
+   in the finding exactly what information is missing and who could supply it, so the person
+   can answer that question rather than review the diff again.
 
    **Check 5 — CI/CD & Workflow files.** Does the diff change CI, CD, or workflow files?
    Flag changes to `.github/workflows/`, Dockerfiles, deployment scripts, or infrastructure
