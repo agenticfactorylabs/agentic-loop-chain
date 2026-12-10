@@ -43,9 +43,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/router-dispatch/router-dispatch
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/mergeable/mergeable.sh"
 
 # A gate already queued or running for this pull request will read the same CI verdict; a
-# second dispatch queues behind merge-belt and the single-slot queue cancels it.
+# second dispatch queues behind it in the router's per-pull-request group (`merge-gate-pr-<n>`,
+# T280; the merge belt itself is now held only by the gate's merge).
 #
-# So this is a pre-filter (decision D4): `merge-belt-<base>` is what makes a duplicate gate
+# So this is a pre-filter (decision D4): `merge-gate-pr-<n>` is what makes a duplicate gate
 # harmless, and this only avoids starting one. It matches the exact title a *dispatch*
 # renders, which is the only shape that carries a pull request number -- a gate a human
 # starts with the `merge-gate` label, or one a failed CI run triggers, has a different run

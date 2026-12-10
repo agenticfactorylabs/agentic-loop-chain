@@ -712,27 +712,25 @@ jobs:
           subject: ${{ format('#{0}', needs.classify.outputs.pr-number) }}
           detail: "The merge belt for this run is keyed on ${{ steps.resolve.outputs.base }}."
 
-  # The merge belt is one lock per branch work lands on, not one group per pull request.
-  # A batch of six overnight pull requests into one branch means every merge moves that
-  # branch under the other five; gates running at once would each rebase onto a base another
-  # gate is about to invalidate. Serialising the belt means each gate sees a base that only
-  # changes between gates, every merge re-arms the siblings through detect-pr-conflicts's
-  # rescan, and the queue drains one pull request at a time.
+  # One gate per pull request at a time: a second gate for the same pull request waits for the
+  # first. Gates for different pull requests review in parallel (T280).
   #
-  # Per branch rather than per repository, because a promotion into a later stage has no
-  # reason to wait for feature work into an earlier one: they move different branches, and
-  # neither invalidates the other's base (FR-033). Under trunk there is one such branch, so
-  # this is the repository-wide belt it has always been.
+  # The merge belt -- one lock per branch work lands on -- is held inside the gate, by the job
+  # that merges, keyed on the base resolved above (`merge-base`). Every merge moves that branch
+  # under the gates still to merge, so merges into one branch stay one at a time; a review does
+  # not move the branch, so it no longer waits for one. Per branch rather than per repository,
+  # because a promotion into a later stage has no reason to wait for feature work into an
+  # earlier one (FR-033).
   call-merge-gate:
     needs: [classify, resolve-merge-base]
     if: needs.classify.outputs.route == 'merge-gate'
     uses: ./.github/workflows/agent-merge-gate.lock.yml
     concurrency:
-      group: merge-belt-${{ needs.resolve-merge-base.outputs.base }}
+      group: merge-gate-pr-${{ needs.classify.outputs.pr-number || github.run_id }}
       cancel-in-progress: false
       # A group keeps one pending run and a newer pending run replaces it, so of three gates
-      # waiting on one belt two were cancelled and left for the hourly belt. `max` keeps up
-      # to 100 waiting in order (review WF-11; GitHub's concurrency `queue` property).
+      # waiting two were cancelled and left for the hourly belt. `max` keeps up to 100 waiting
+      # in order (review WF-11; GitHub's concurrency `queue` property).
       queue: max
     permissions: write-all
     with:
@@ -743,6 +741,7 @@ jobs:
       attempts_so_far: ${{ needs.classify.outputs.merge-gate-attempts }}
       # A green CI run on a person's pull request, in shadow mode (FR-027).
       human-only: ${{ needs.classify.outputs.human-only || 'false' }}
+      merge-base: ${{ needs.resolve-merge-base.outputs.base }}
     secrets:
       OPENAI_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CODEX_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

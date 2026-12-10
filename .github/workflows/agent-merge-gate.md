@@ -142,6 +142,13 @@ on:
         required: false
         type: string
         default: 'false'
+      merge-base:
+        description: >-
+          The branch this pull request merges into, resolved by the router. The merge belt is keyed
+          on it, and it holds only the job that merges (T280).
+        required: false
+        type: string
+        default: ''
   # gh-aw folds the top-level `if:` below into the generated activation job but does not carry
   # the jobs that `if:` reads into activation's `needs`: only prompt-referenced custom jobs with
   # no `needs:` of their own are hoisted (subject). protected_changes needs subject, so without
@@ -719,6 +726,16 @@ jobs:
         run: bash ./.github/actions/gate/gate-review/decide-review-outcome.sh
   conclude:
     needs: [activation, subject, protected_changes, agent, safe_outputs, validate_output]
+    # The merge belt: one lock per branch work lands on, held only while the gate re-reads the
+    # forge and merges (T280). The review before it runs in parallel with other gates' reviews:
+    # holding the lock for the whole gate queued gates on one branch for an hour while runners
+    # sat idle (watch log 10/12/2026). A base that moves under a review is still caught here --
+    # the merge is of the assessed head only (FR-155), and a base moved into a conflict goes
+    # back to the gate (I-89) -- so the only thing serialised is what needs to be.
+    concurrency:
+      group: merge-belt-${{ inputs.merge-base || needs.subject.outputs.base }}
+      cancel-in-progress: false
+      queue: max
     if: >
        always() &&
        needs.subject.result == 'success' &&

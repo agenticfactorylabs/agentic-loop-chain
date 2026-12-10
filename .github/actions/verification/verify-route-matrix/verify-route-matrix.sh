@@ -1131,27 +1131,33 @@ while read -r job; do
 done < <(grep -oE 'needs\.[a-z_]+\.' <<<"$TOP_IF" | sed 's/^needs\.//; s/\.$//' | sort -u)
 if [ "$ACTIVATION_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
-# The merge belt is serial per branch work lands on: several overnight pull requests into
-# one branch mean every merge moves it under the rest, and gates running at once rebase onto
-# bases other gates are about to invalidate. A per-issue group would reintroduce that race;
-# a key that is one constant for the whole repository makes a promotion into a later stage
-# queue behind feature work into an earlier one (FR-033). Both are asserted, and so is the
-# job that resolves the base, because a key naming a job that does not exist is an empty key
-# and an empty key is the repository-wide belt again.
-BELT_KEY="$(grep -A9 '^  call-merge-gate:' "$ROUTER_YML" | grep -E '^ +group:' | awk 'NR <= 1')"
+# The merge belt is serial per branch work lands on, and held only by the gate's job that
+# merges (T280): every merge moves the branch under the gates still to merge, but a review does
+# not, so reviews run in parallel. A key that is one constant for the whole repository makes a
+# promotion into a later stage queue behind feature work into an earlier one (FR-033); a belt
+# on the router's caller holds the whole gate, review included. Asserted: the caller holds a
+# per-pull-request group only, the gate's conclude job holds the belt keyed on the base the
+# router resolved, and that base is resolved and passed, because an empty key is the
+# repository-wide belt again.
 BELT_LOCK_OK=1
-case "$BELT_KEY" in
-  *"group: merge-belt-"*) ;;
-  *) BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must hold a merge-belt lock keyed on the target branch, not '${BELT_KEY# }'" >&2 ;;
+CALLER_KEY="$(grep -A9 '^  call-merge-gate:' "$ROUTER_YML" | grep -E '^ +group:' | awk 'NR <= 1')"
+case "$CALLER_KEY" in
+  *"group: merge-gate-pr-"*'needs.classify.outputs.pr-number'*) ;;
+  *) BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must hold one group per pull request, not '${CALLER_KEY# }'" >&2 ;;
 esac
-case "$BELT_KEY" in
-  *'needs.resolve-merge-base.outputs.base'*) ;;
-  *) BELT_LOCK_OK=0; echo "FAIL: the merge belt's key must come from the job that resolves the pull request's base" >&2 ;;
+CONCLUDE_KEY=""
+[ -f "$MERGE_GATE_WORKER_MD" ] &&
+  CONCLUDE_KEY="$(grep -A12 '^  conclude:$' "$MERGE_GATE_WORKER_MD" | grep -E '^ +group:' | awk 'NR <= 1')"
+case "$CONCLUDE_KEY" in
+  *"group: merge-belt-"*'inputs.merge-base'*) ;;
+  *) BELT_LOCK_OK=0; echo "FAIL: the merge gate's conclude job must hold the merge belt keyed on inputs.merge-base, not '${CONCLUDE_KEY# }'" >&2 ;;
 esac
+grep -A30 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q 'merge-base: ${{ needs.resolve-merge-base.outputs.base }}' ||
+  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must pass the base resolve-merge-base resolved as merge-base" >&2; }
 grep -q '^  resolve-merge-base:$' "$ROUTER_YML" ||
   { BELT_LOCK_OK=0; echo "FAIL: work-router.yml has no resolve-merge-base job, so the belt's key would be empty and every gate would share one queue" >&2; }
 grep -A3 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q 'needs: \[classify, resolve-merge-base\]' ||
-  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must need resolve-merge-base, or its key reads an output that was never produced" >&2; }
+  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must need resolve-merge-base, or the base it passes was never produced" >&2; }
 if [ "$BELT_LOCK_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
 # A merge moves one branch, so the rescan that follows it asks about that branch. Without
