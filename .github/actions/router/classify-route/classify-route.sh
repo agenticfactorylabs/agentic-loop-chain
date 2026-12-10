@@ -218,8 +218,20 @@ classify_route() {
       ;;
 
     pull_request_review_comment | pull_request_review)
-      route="apply-review"
       pr_number="${EVENT_PR_NUMBER:-}"
+      if [ "$EVENT" = "pull_request_review" ] && [ "${REVIEW_STATE:-}" = "approved" ] &&
+        [ "${REVIEW_AUTHOR_TYPE:-}" = "User" ]; then
+        # A person's approval leaves nothing to apply; it is what the gate was waiting for, so it
+        # goes to the gate. It went to apply-review, which found nothing and stopped, and a pull
+        # request that conflicted with its base had no CI run to start a gate either: Software
+        # Factory Manager #977 sat approved and untouched (incident I-100, 10/12/2026). CI status
+        # is fetched by the gate, as on the merge-gate label.
+        route="merge-gate"
+        ci_conclusion=""
+        ci_run_id=""
+      else
+        route="apply-review"
+      fi
       ;;
 
     pull_request_target)
