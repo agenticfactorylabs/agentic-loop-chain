@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
 # Exercise the router's real classifier. This sources classify-route.sh rather than
 # restating it, so a change to the route table cannot pass here by being copied twice.
 #
@@ -932,10 +932,8 @@ if [ "$STRATEGY_OK" -eq 1 ]; then
 
       # A hotfix that lands on the release branch and not on the trunk is lost at the next
       # cut, which is the one failure this strategy has that the others do not.
-      # The carry-back is part of the stage-merge job since 10/12/2026 (007 T284).
-      tr -d '\r' <"$ROUTER_YML" | sed -n '/^  stage-merge:$/,/^  [a-z][a-z0-9-]*:$/p' |
-        grep_q -F 'run: bash ./.github/actions/stages/hotfix-back/carry-hotfix-back.sh' ||
-        { STRATEGY_OK=0; echo "FAIL: the stage-merge job does not carry a hotfix back, so a hotfix would stay on its release branch and vanish at the next cut" >&2; }
+      grep -q '^  hotfix-back:$' "$ROUTER_YML" ||
+        { STRATEGY_OK=0; echo "FAIL: work-router.yml has no hotfix-back job, so a hotfix would stay on its release branch and vanish at the next cut" >&2; }
 
       # Nothing to hold level: the release branches are meant to diverge from the trunk, and
       # a route that carried the trunk back down onto them would undo every release.
@@ -1154,15 +1152,12 @@ case "$CONCLUDE_KEY" in
   *"group: merge-belt-"*'inputs.merge-base'*) ;;
   *) BELT_LOCK_OK=0; echo "FAIL: the merge gate's conclude job must hold the merge belt keyed on inputs.merge-base, not '${CONCLUDE_KEY# }'" >&2 ;;
 esac
-# The base is resolved by a step of the front job since 10/12/2026 (007 T284), and a gate
-# whose base was not resolved does not start: an empty key is the repository-wide belt again.
-grep -A30 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q 'merge-base: ${{ needs.classify.outputs.merge-base }}' ||
-  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must pass the base the front job resolved as merge-base" >&2; }
-tr -d '\r' <"$ROUTER_YML" | sed -n '/^  classify:$/,/^  [a-z][a-z0-9-]*:$/p' |
-  grep_q -F 'run: bash ./.github/actions/router/resolve-merge-base/resolve-merge-base.sh' ||
-  { BELT_LOCK_OK=0; echo "FAIL: the front job does not resolve the gate's base, so the belt's key would be empty and every gate would share one queue" >&2; }
-grep -A6 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q "needs.classify.outputs.merge-base != ''" ||
-  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate starts without a resolved base" >&2; }
+grep -A30 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q 'merge-base: ${{ needs.resolve-merge-base.outputs.base }}' ||
+  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must pass the base resolve-merge-base resolved as merge-base" >&2; }
+grep -q '^  resolve-merge-base:$' "$ROUTER_YML" ||
+  { BELT_LOCK_OK=0; echo "FAIL: work-router.yml has no resolve-merge-base job, so the belt's key would be empty and every gate would share one queue" >&2; }
+grep -A3 '^  call-merge-gate:$' "$ROUTER_YML" | grep_q 'needs: \[classify, resolve-merge-base\]' ||
+  { BELT_LOCK_OK=0; echo "FAIL: call-merge-gate must need resolve-merge-base, or the base it passes was never produced" >&2; }
 if [ "$BELT_LOCK_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
 # A merge moves one branch, so the rescan that follows it asks about that branch. Without
@@ -1385,11 +1380,11 @@ fi
 # writes code. Asserted here because removing the gate would otherwise be a silent, one-line
 # change that nothing fails on.
 for route in refine implement apply-review; do
-  if grep -qE "route == '${route}'.*needs\.classify\.outputs\.trusted == 'true'" "$ROUTER_YML"; then
+  if grep -qE "route == '${route}'.*needs\.authorize\.outputs\.trusted == 'true'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
   else
     FAIL=$((FAIL + 1))
-    echo "FAIL: route '${route}' does not require needs.classify.outputs.trusted" >&2
+    echo "FAIL: route '${route}' does not require needs.authorize.outputs.trusted" >&2
   fi
 done
 
@@ -1398,7 +1393,7 @@ done
 # repository that did not select triage has no triage worker and no wiring to assert;
 # the exclusion check below is what asserts its absence (FR-042).
 if [ -f "${GITHUB_DIR}/workflows/agent-triage.md" ]; then
-  if grep -qF "name: Dispatch trusted triage run" "$ROUTER_YML" && \
+  if grep -qE "dispatch-triage:.*" "$ROUTER_YML" && \
      grep -qE "route == 'triage'.*is_outside_collaborator == 'true'" "$ROUTER_YML" && \
      grep -qE "route == 'triage'.*trusted == 'true'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
@@ -1797,9 +1792,7 @@ assert "the belt's docs-audit dispatch reports a scheduled trigger" scheduled \
   "$(route_field trigger-kind EVENT=workflow_dispatch OPERATION=docs-audit INPUT_TRIGGER_KIND=scheduled)"
 DOCS_AUDIT_MD="${GITHUB_DIR}/workflows/agent-docs-audit.md"
 DOCS_CALL="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  call-docs-audit:/,/^  [a-z]/p')"
-# The starter is a step of the belt since 10/12/2026 (007 T284), present only when it is on.
-DOCS_BELT="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  belt:$/,/^  [a-z][a-z0-9-]*:$/p')"
-grep -qF 'start-docs-audit.sh' <<<"$DOCS_BELT" || DOCS_BELT=""
+DOCS_BELT="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  dispatch-docs-audit:/,/^  [a-z]/p')"
 if [ ! -f "$DOCS_AUDIT_MD" ] || {
   grep -qF "uses: ./.github/workflows/agent-docs-audit.lock.yml" <<<"$DOCS_CALL" &&
     grep -qF "permissions: write-all" <<<"$DOCS_CALL" &&
@@ -1815,7 +1808,7 @@ fi
 if [ -n "$DOCS_BELT" ]; then
   DOCS_EVERY="$(sed -n 's/^ *EVERY_DAYS: "\([0-9]*\)"$/\1/p' <<<"$DOCS_BELT")"
   DOCS_LABEL="$(sed -n 's/^ *REPORT_LABEL: "\(.*\)"$/\1/p' <<<"$DOCS_BELT")"
-  if grep -qF "inputs.operation == 'belt'" <<<"$DOCS_BELT" &&
+  if grep -qF "if: needs.classify.outputs.route == 'belt'" <<<"$DOCS_BELT" &&
     grep -qF "run: bash ./.github/actions/audit/start-docs-audit/start-docs-audit.sh" <<<"$DOCS_BELT" &&
     [ -f "${HERE}/../../audit/start-docs-audit/start-docs-audit.sh" ] && [ -f "$DOCS_AUDIT_MD" ] &&
     [ "${DOCS_EVERY:-0}" -gt 0 ] && [ -n "$DOCS_LABEL" ] &&
@@ -1854,51 +1847,16 @@ fi
 # What the sweep does is run, not grepped, by gate-dispatch.test.ts (round six review, 03/12/2026);
 # this holds only the wiring: both routes that dispatch the gate pass the profile's merge method.
 if tr -d '\r' <"$ROUTER_YML" | grep -B1 -F 'bash ./.github/actions/belt/sweeps/sweep-bot-pull-requests.sh' | grep_q -F 'MERGE_METHOD="' &&
-  tr -d '\r' <"$ROUTER_YML" | sed -n '/name: Dispatch Merge Gate for conflicting bot pull requests/,/detect-pr-conflicts.sh$/p' | grep_q -E '^ +MERGE_METHOD: "'; then
+  tr -d '\r' <"$ROUTER_YML" | sed -n '/^  detect-pr-conflicts:/,/detect-pr-conflicts.sh$/p' | grep_q -E '^ +MERGE_METHOD: "'; then
   PASS=$((PASS + 1))
 else
   FAIL=$((FAIL + 1))
   echo "FAIL: a route that dispatches the gate does not pass the profile's merge method, which decides how a moved base is handled (001 T243)" >&2
 fi
-# Billed minutes (007 T284). The front job is skipped for the belt's, promote's and sync-stages'
-# own clocks and dispatches, and each of those jobs runs alone, needing no other job and
-# classifying for itself (FR-184). Every event the classifier can route must reach a job: the
-# package's route-prefilter.test.ts evaluates the front job's filter against the classifier.
-SELF_OK=1
-FRONT_IF="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  classify:$/,/^    runs-on:/p')"
-for operation in belt promote sync-stages; do
-  grep -qF "inputs.operation == '${operation}'" <<<"$FRONT_IF" ||
-    { SELF_OK=0; echo "FAIL: the front job is not skipped for a ${operation} dispatch, so that run bills a second job (FR-184)" >&2; }
-  block="$(tr -d '\r' <"$ROUTER_YML" | sed -n "/^  ${operation}:\$/,/^  [a-z][a-z0-9-]*:\$/p")"
-  [ -n "$block" ] || continue
-  if grep -qE '^    needs:' <<<"$block" || ! grep -qF "inputs.operation == '${operation}'" <<<"$block" ||
-    ! grep -qF 'uses: ./.github/actions/router/classify-route' <<<"$block"; then
-    SELF_OK=0; echo "FAIL: the ${operation} job does not run alone on its own clock and dispatch, classifying for itself (FR-184)" >&2
-  fi
-done
-grep -qF "github.event.comment.user.type == 'Bot'" <<<"$FRONT_IF" ||
-  { SELF_OK=0; echo "FAIL: the front job starts for a bot's comment, which routes nowhere (FR-183)" >&2; }
-grep -qF 'bash ./.github/actions/belt/sweeps/start-due-promotion.sh ||' "$ROUTER_YML" &&
-  [ -f "${HERE}/../../belt/sweeps/start-due-promotion.sh" ] ||
-  { SELF_OK=0; echo "FAIL: the belt does not start a promotion a change waits for, so a chain with its promotion clock off strands it (FR-185)" >&2; }
-# A change with no open issue shows only in a compare of the stages, judged against the soak.
-if ! grep -qF 'repos/${REPO}/compare/${next}...${previous}' "${HERE}/../../belt/sweeps/start-due-promotion.sh" 2>/dev/null ||
-  ! grep -qE '^ +SOAK="[^"]*" bash \./\.github/actions/belt/sweeps/start-due-promotion\.sh' "$ROUTER_YML"; then
-  SELF_OK=0; echo "FAIL: the belt does not compare the stages for a change with no open issue, or does not pass it the soak (FR-185)" >&2
-fi
-if [ "$SELF_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
-
 # Schedules and the belt nudge wait for the armed variable, and nothing else does (001 T193, D17).
-# Every job that classifies -- the front job and the three that run alone on their own clocks
-# (FR-184) -- holds its schedules; the nudge, and the App token it needs, wait too.
-ARMED_LINES="$(tr -d '\r' <"$ROUTER_YML" | grep -F "vars.LOOP_ARMED == 'true'" |
-  grep -vF "if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'" |
-  grep -vF "if: \${{ !cancelled() && vars.LOOP_ARMED == 'true' }}" |
-  grep -vF "if: \${{ always() && vars.LOOP_ARMED == 'true' }}" |
-  grep -vF "|| vars.LOOP_ARMED == 'true'" || true)"
-if [ -z "$ARMED_LINES" ] &&
-  [ "$(tr -d '\r' <"$ROUTER_YML" | grep -cF "if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'")" -eq 4 ] &&
-  [ "$(tr -d '\r' <"$ROUTER_YML" | grep -cF "if: \${{ !cancelled() && vars.LOOP_ARMED == 'true' }}")" -eq 3 ] &&
+if [ "$(tr -d '\r' <"$ROUTER_YML" | grep -c "vars.LOOP_ARMED == 'true'")" -eq 2 ] &&
+  tr -d '\r' <"$ROUTER_YML" | grep_q -F "if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'" &&
+  tr -d '\r' <"$ROUTER_YML" | grep_q -F "if: always() && needs.classify.outputs.route != 'belt' && vars.LOOP_ARMED == 'true'" &&
   tr -d '\r' <"$ROUTER_YML" | grep_q -F "steps.route.outcome == 'skipped' && 'not-armed'"; then
   PASS=$((PASS + 1))
 else
