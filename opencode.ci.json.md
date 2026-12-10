@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/templates/opencode/opencode.ci.json. Profile digest: 4bbedbf336d9. Update with `software-factory update --force --template opencode.ci.json`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/templates/opencode/opencode.ci.json. Profile digest: de82a940d1dc. Update with `software-factory update --force --template opencode.ci.json`; consumer edits may be overwritten.
 
 # Ownership: opencode.ci.json
 

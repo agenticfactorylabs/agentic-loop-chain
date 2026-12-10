@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/promote-change/fold-target-install.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/promote-change/fold-target-install.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Fold the target stage's loop install into a snapshot promotion head, so the promotion pull
 # request does not conflict on files the loop installs (feature 007 FR-129).
