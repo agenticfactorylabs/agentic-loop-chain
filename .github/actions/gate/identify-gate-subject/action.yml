@@ -310,6 +310,13 @@ runs:
         # belt and the CI template send, and it left the agent with no logs at all (T247).
         ci_conclusion="$CONCLUSION"
         ci_run_id="${RUN_ID_INPUT:-}"
+        # A run of an older head is not this head's verdict: drop it and read the head's own (I-99).
+        # shellcheck source=/dev/null
+        . "${GITHUB_ACTION_PATH}/../merge-gate/ci-run-for-head.sh"
+        if ! ci_run_is_for_head "$ci_run_id" "$head_sha"; then
+          ci_conclusion=""
+          ci_run_id=""
+        fi
         if [ -z "$ci_conclusion" ] || [ -z "$ci_run_id" ]; then
           [ -n "$head_sha" ] || head_sha="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json headRefOid --jq '.headRefOid')"
           # Branch protection requires a check run by name, and a check run's name is a job's,
