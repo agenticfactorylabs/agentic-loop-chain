@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/loop-digest/loop-digest.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/loop-digest/loop-digest.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The loop digest (feature 009 US3, FR-022, FR-023): the one place a person looks.
 #

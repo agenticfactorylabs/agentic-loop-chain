@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/approve-runs/approve-runs.sh. Profile digest: 4bbedbf336d9. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/approve-runs/approve-runs.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Approving workflow runs that wait for approval, written once (deep review P-09). Sourced, never
 # run. The router's bot-approve job and the belt's pull-request sweep each carried the same lines,
