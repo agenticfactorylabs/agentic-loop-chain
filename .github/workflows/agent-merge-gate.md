@@ -515,6 +515,16 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           issue-number: ${{ needs.subject.outputs.issue }}
           labels: ${{ env.REVIEW_LABEL }}
+      # A promotion has no issue of its own, so the pull request carries the label; without it
+      # the comment below said "the review label is set" while nothing was (incident I-102,
+      # Software Factory Manager #984, 10/12/2026: a promotion to main waited three hours unseen).
+      - name: Flag a promotion with protected changes for review
+        if: needs.subject.outputs.advise != 'true' && needs.subject.outputs.promotion == 'true' && (needs.protected_changes.outputs.requires_review == 'true' && needs.subject.outputs.conclusion != 'failure')
+        uses: ./.github/actions/forge/add-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ needs.subject.outputs.pr }}
+          labels: ${{ env.REVIEW_LABEL }}
       - name: Explain the merge hold
         if: needs.subject.outputs.advise != 'true' && needs.protected_changes.outputs.requires_review == 'true' && needs.subject.outputs.conclusion != 'failure'
         uses: ./.github/actions/forge/create-issue-comment
@@ -910,6 +920,10 @@ jobs:
           MERGE_METHOD: ${{ env.MERGE_METHOD }}
           HEAD_SHA: ${{ needs.subject.outputs.head_sha }}
           REFUSAL: ${{ steps.preconditions.outputs.refusal }}
+          BASE: ${{ needs.subject.outputs.base }}
+          ISSUE: ${{ needs.subject.outputs.issue }}
+          PROMOTION: ${{ needs.subject.outputs.promotion }}
+          REVIEW_LABEL: ${{ env.REVIEW_LABEL }}
         run: bash ./.github/actions/gate/merge-gate/arm-auto-merge.sh
       # always(): a failed merge must still be handed over, and the outcome line still written.
       - name: Decide what is left to say
