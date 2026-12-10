@@ -340,64 +340,87 @@ jobs:
           subject: "#${{ github.event.issue.number }}"
           detail: "${{ steps.check.outputs.authorized == 'true' && format('{0} may start work on this repository; the bot claimed the issue.', github.actor) || format('{0} may not start work on this repository, so the issue was not claimed.', github.actor) }}"
 
-  # The front job: the one job an event run starts with, and on most runs the only one
-  # (007 T282, FR-181). Every runner job is billed as at least a whole minute, and the router
-  # used to start four on every event -- runner-preflight, authorize, classify and nudge-belt --
-  # plus a route's own small deterministic jobs (check-implement-pr, resolve-merge-base,
-  # dispatch-triage, detect-pr-conflicts), each a few seconds of work. They are steps here, in
-  # their old order, each still writing its own outcome line (FR-058).
-  #
-  # Two kinds of event start no job at all, so the run bills nothing:
-  #   - an event the classifier can only route nowhere and no other job acts on: a bot's
-  #     comment, a label no route reads, a person's work label (authorize-work claims the issue;
-  #     the label the bot adds is the event that routes), any label on a closed issue
-  #     (closed-work-label answers a work label), and a finished CI run that is not a failure,
-  #     not a green run shadow mode assesses, and not a person's push (base-churn);
-  #   - the belt's, promote's and sync-stages' own clocks and dispatches: their jobs run the
-  #     classifier themselves and are the run's only job (FR-182).
-  # The filter only ever skips what the classifier refuses; route-prefilter.test.ts runs the
-  # classifier on every case and fails if the filter drops one it would route.
-  #
-  # Runs on `runners.preflight`, GitHub-hosted by default, because its last step says, in red,
-  # whether the profile's own runners are there, which a job queued on those runners can never
-  # do (FR-070). runners.preflight overrides it for a repository with no GitHub Actions minutes,
-  # where a job on GitHub's runner fails every router run (30/11/2026).
-  classify:
-    if: >-
-      !(github.event_name == 'schedule' && (false
-      || github.event.schedule == '23 * * * *'
-      || github.event.schedule == '41 * * * *'
-      ))
-      && !(github.event_name == 'workflow_dispatch'
-      && (inputs.operation == 'belt' || inputs.operation == 'promote' || inputs.operation == 'sync-stages'))
-      && !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot')
-      && !(github.event_name == 'issues' && github.event.action == 'labeled'
-      && (github.event.issue.state == 'closed'
-      || (github.event.label.name != 'bot-working'
-      && github.event.label.name != 'triage'
-      && github.event.label.name != 'refine'
-      && github.event.label.name != 'implement')
-      || ((github.event.label.name == 'refine' || github.event.label.name == 'implement')
-      && !endsWith(github.actor, '[bot]'))))
-      && !(github.event_name == 'workflow_run'
-      && github.event.workflow_run.conclusion != 'failure'
-      && !(github.event.workflow_run.conclusion == 'success' && 'false' == 'true')
-      && (github.event.workflow_run.event != 'push' || endsWith(github.event.workflow_run.actor.login, '[bot]')))
+  # Runs GitHub-hosted on purpose: its job is to say, in red, that the profile's own runners
+  # are not there, which a job queued on those runners can never do. A tier whose labels are
+  # all GitHub-hosted names has nothing to check. Organisation runners shared to this
+  # repository are not in the repository's runner list, so the organisation's is tried next,
+  # and an endpoint the token may not read makes the answer unverifiable rather than "offline"
+  # (FR-070, FR-058).
+  runner-preflight:
+    # The one job in this file that does not take the adopter's runner, and must not: it
+    # exists to say whether their fleet is online, and a job queued on an offline fleet
+    # never starts -- so the check that would have reported it would be the thing waiting.
+    # runners.preflight overrides it for a repository with no GitHub Actions minutes, where a
+    # job on GitHub's runner fails every router run (30/11/2026).
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     permissions:
       contents: read
-      pull-requests: read
-      # The implement lane is chosen from the router's active runs (choose-implement-lane, I-71),
-      # and the duplicate-implement check lists them and reads the issue's comments for the App's
-      # linkage: without `actions: read` and `issues: read` both readings failed, each read as
-      # "nothing there", and the filter never skipped anything (incident I-94).
-      actions: read
-      issues: read
     env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
       TIER_AGENT: "ubuntu-24.04"
       TIER_SLIM: "ubuntu-24.04"
       TIER_CI: "ubuntu-24.04"
+    steps:
+      - name: Check out the preflight script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/router/runner-preflight
+            .github/actions/outcome/record-outcome
+      - name: Assert an online runner per tier
+        # Writes its outcome line through record-outcome, so runner-offline is an annotation
+        # like every other outcome: runner-offline, runner-unverifiable or runners-online (FR-173).
+        run: bash ./.github/actions/router/runner-preflight/runner-preflight.sh
+
+  # Public repositories must check repository permission before an event can start a model.
+  authorize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      trusted: ${{ steps.check.outputs.trusted }}
+      is_outside_collaborator: ${{ steps.check.outputs.is_outside_collaborator }}
+    steps:
+      - name: Check out the actions this job uses
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/router/authorize-actor
+            .github/actions/outcome/record-outcome
+      - name: Check the actor can start an agent
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          EVENT: ${{ github.event_name }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+        run: bash ./.github/actions/router/authorize-actor/authorize-actor.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.check.outputs.trusted == 'true' && 'acted' || 'no-action' }}
+          reason: ${{ steps.check.outputs.trusted == 'true' && 'clear-to-proceed' || 'not-authorised' }}
+          detail: "${{ steps.check.outputs.trusted == 'true' && format('{0} may start an agent on this repository.', github.actor) || format('{0} may not start an agent on this repository, so nothing downstream runs.', github.actor) }}"
+
+  # Every job here is a framework job and takes `runners.slim`, like every other
+  # deterministic step in the payload. They hard-coded `ubuntu-latest` until 21/09/2026,
+  # which sent them to GitHub-hosted runners whatever the profile said -- including for the
+  # organisation whose three runner tiers are all its own fleet (FR-070).
+  classify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      # The implement lane is chosen from the router's active runs (choose-implement-lane, I-71).
+      actions: read
     outputs:
       route: ${{ steps.route.outputs.route }}
       issue-number: ${{ steps.route.outputs.issue-number }}
@@ -415,11 +438,6 @@ jobs:
       pr-base: ${{ steps.route.outputs.pr-base }}
       closes-issue: ${{ steps.route.outputs.closes-issue }}
       implement-lane: ${{ steps.lane.outputs.lane }}
-      # Public repositories must check repository permission before an event can start a model.
-      trusted: ${{ steps.check.outputs.trusted }}
-      is_outside_collaborator: ${{ steps.check.outputs.is_outside_collaborator }}
-      has-open-pr: ${{ steps.duplicate.outputs.has-open-pr }}
-      merge-base: ${{ steps.merge-base.outputs.base }}
     steps:
       - name: Checkout workflow actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -462,232 +480,9 @@ jobs:
           subject: ${{ steps.route.outputs.issue-number && format('#{0}', steps.route.outputs.issue-number) || steps.route.outputs.pr-number && format('#{0}', steps.route.outputs.pr-number) || '-' }}
           detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
 
-      # Was the authorize job. Public repositories must check repository permission before an
-      # event can start a model.
-      - name: Check the actor can start an agent
-        id: check
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ACTOR: ${{ github.actor }}
-          EVENT: ${{ github.event_name }}
-          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
-        run: bash ./.github/actions/router/authorize-actor/authorize-actor.sh
-      - name: Record the outcome
-        if: always()
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.check.outputs.trusted == 'true' && 'acted' || 'no-action' }}
-          reason: ${{ steps.check.outputs.trusted == 'true' && 'clear-to-proceed' || 'not-authorised' }}
-          detail: "${{ steps.check.outputs.trusted == 'true' && format('{0} may start an agent on this repository.', github.actor) || format('{0} may not start an agent on this repository, so nothing downstream runs.', github.actor) }}"
-
-      # Was the check-implement-pr job. Checks whether an open bot PR already exists for the
-      # issue. If it does, implement is skipped — the merge-gate will handle fixing the existing
-      # PR. This prevents duplicate PRs when retries are triggered after a merge-gate failure.
-      - name: Read the linkage the App recorded
-        id: linkage
-        if: ${{ !cancelled() && steps.route.outputs.route == 'implement' && steps.check.outputs.trusted == 'true' }}
-        uses: ./.github/actions/tracking/resolve-change-linkage
-        with:
-          token: ${{ github.token }}
-          issue-number: ${{ steps.route.outputs.issue-number }}
-      - name: Check for existing open bot PR
-        id: duplicate
-        if: ${{ !cancelled() && steps.route.outputs.route == 'implement' && steps.check.outputs.trusted == 'true' }}
-        env:
-          MARKER_PR: ${{ steps.linkage.outputs.pr }}
-          MARKER_SOURCE: ${{ steps.linkage.outputs.source }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          ISSUE_NUMBER: ${{ steps.route.outputs.issue-number }}
-          # The run a retry comes from is still in progress while it dispatches -- its own
-          # incomplete job is the dispatcher -- so it is not a duplicate. Counting it dropped
-          # every outage retry (FR-113, incident I-64).
-          RETRY_OF: ${{ inputs.retry-of || '' }}
-          # The profile's implement label: a run its event names is titled `<label> label on #n by ...`.
-          IMPLEMENT_LABEL: "implement"
-        run: bash ./.github/actions/router/check-implement-pr/find-duplicate-implement.sh
-      - name: Record the outcome
-        if: ${{ always() && steps.route.outputs.route == 'implement' && steps.check.outputs.trusted == 'true' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.duplicate.outputs.has-open-pr == 'true' && 'no-action' || 'acted' }}
-          reason: ${{ steps.duplicate.outputs.has-open-pr == 'true' && 'duplicate-in-flight' || 'clear-to-proceed' }}
-          route: implement
-          subject: ${{ format('#{0}', steps.route.outputs.issue-number) }}
-          detail: "${{ steps.duplicate.outputs.has-open-pr == 'true' && 'An implement run or an open pull request already exists for this issue.' || 'No implement run and no open pull request for this issue, so implement may start.' }}"
-
-      # Was the resolve-merge-base job. Which branch is this gate's pull request aimed at? (FR-033)
-      #
-      # The classifier is pure: it is given an event and answers a route, and it is never given
-      # the forge. So the base cannot come from there, and it cannot come from a step inside the
-      # gate either -- a concurrency key is evaluated when the job starts, so a key that depends
-      # on the job's own steps is a key that cannot exist. It is resolved here, before the caller
-      # that needs it.
-      - name: Resolve the pull request's base branch
-        id: merge-base
-        if: ${{ !cancelled() && steps.route.outputs.route == 'merge-gate' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.route.outputs.pr-number }}
-          DISPATCH_BASE: ${{ inputs.base-branch }}
-          KNOWN_BRANCHES: "dev,test,main"
-          FALLBACK_BASE: "dev"
-        run: bash ./.github/actions/router/resolve-merge-base/resolve-merge-base.sh
-      - name: Record the outcome
-        if: ${{ always() && steps.route.outputs.route == 'merge-gate' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: acted
-          reason: clear-to-proceed
-          route: merge-gate
-          subject: ${{ format('#{0}', steps.route.outputs.pr-number) }}
-          detail: "The merge belt for this run is keyed on ${{ steps.merge-base.outputs.base }}."
-
-      # One App token for the three steps below that start or dispatch something: a dispatch
-      # raised with GITHUB_TOKEN starts no run, which is the framework's own recursion guard. Its
-      # failure is each step's to report (credential-refused), so it does not end the job here.
-      - name: Create bot token
-        id: app-token
-        if: ${{ !cancelled() && ((steps.route.outputs.route == 'triage' && steps.check.outputs.is_outside_collaborator == 'true') || (github.event_name == 'pull_request_target' && ((github.event.action == 'closed' && github.event.pull_request.merged == true) || ((github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == github.repository))) || vars.LOOP_ARMED == 'true') }}
-        continue-on-error: true
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ secrets.BOT_APP_ID }}
-          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
-
-      # Was the dispatch-triage job: an outside collaborator's issue is triaged by a run the App
-      # starts, so the worker's actor is trusted.
-      - name: Dispatch trusted triage run
-        id: triage
-        if: ${{ !cancelled() && steps.route.outputs.route == 'triage' && steps.check.outputs.is_outside_collaborator == 'true' }}
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          # The repository default branch, deliberately, and not the profile's branch point: a
-          # dispatch runs the workflow file at the ref it names, and every event-triggered run
-          # executes the default-branch copy, so a dispatch at `cutFrom` would run whatever
-          # router that branch happens to hold. Under a chain that is a stale one (FR-025).
-          REF: ${{ github.event.repository.default_branch }}
-          ISSUE_NUMBER: ${{ steps.route.outputs.issue-number }}
-          MODE: ${{ steps.route.outputs.triage-mode }}
-        run: |
-          set -euo pipefail
-          gh workflow run work-router.yml --repo "$REPO" --ref "$REF" \
-            -f operation=triage \
-            -f issue-number="$ISSUE_NUMBER" \
-            -f mode="$MODE"
-      - name: Record the outcome
-        if: ${{ always() && steps.route.outputs.route == 'triage' && steps.check.outputs.is_outside_collaborator == 'true' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.triage.outcome == 'failure' && 'failed' || 'acted' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.triage.outcome == 'failure' && 'dispatch-refused' || 'dispatched' }}
-          route: triage
-          subject: ${{ format('#{0}', steps.route.outputs.issue-number) }}
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.triage.outcome == 'failure' && 'The forge refused the triage dispatch.' || 'Dispatched a trusted triage run for an outside collaborator''s issue.' }}"
-
-      # Was the detect-pr-conflicts job: the conflict watcher for bot pull requests.
-      # Merge-conflict state is only available from the mergeability API, which the pure
-      # classifier cannot read, so this is an event-gated deterministic dispatcher rather than a
-      # classify route. It NEVER checks out or runs pull request code — it reads mergeability
-      # through the API and dispatches the Merge Gate — so it is safe on pull_request_target.
-      # Two entry points:
-      #   opened / reopened / synchronize → check the pull request that changed. Gated to this
-      #     repository's own branches so a fork PR never starts this App-token step.
-      #   closed & merged                 → the target branch moved, so re-check every open bot
-      #     pull request that may have just become conflicted (the "main changed after another PR
-      #     merged" case). A merge into the default branch is an inherently trusted internal event.
-      # It dispatches only for bot-authored, open, non-draft pull requests whose head is this
-      # repository AND whose CI has already concluded (dispatching while CI is still pending would
-      # make the gate read a 'pending' verdict and prematurely ask for human review; that PR is
-      # covered by the CI-completion route instead). The gate's subject job re-validates ownership
-      # before any agent runs.
-      - name: Dispatch Merge Gate for conflicting bot pull requests
-        id: conflicts
-        if: ${{ !cancelled() && github.event_name == 'pull_request_target' && ((github.event.action == 'closed' && github.event.pull_request.merged == true) || ((github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          # The repository default branch, deliberately (FR-025), as for every dispatch here.
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          ACTION: ${{ github.event.action }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
-          # The branch the merged pull request moved, which is the only branch whose open
-          # pull requests this merge can have invalidated (FR-037).
-          MERGED_BASE: ${{ github.event.pull_request.base.ref }}
-          CI_WORKFLOW_NAME: "CI"
-          MERGE_GATE_ATTEMPTS: "3"
-          # The auto-merge policy as installed, so a clean assessment left to a person is looked at
-          # again once its base merges unattended (FR-109).
-          AUTO_MERGE_MODE: "off"
-          AUTO_MERGE_TARGETS: ""
-          # How a red pull request whose base moved after its CI run takes the new base: the forge
-          # updates the branch under merge or squash, a person under rebase (001 T243).
-          MERGE_METHOD: "rebase"
-          REVIEW_LABEL: "review"
-        # The sweep is a script, so a test can run it under a stubbed gh (FR-174).
-        run: bash ./.github/actions/gate/detect-pr-conflicts/detect-pr-conflicts.sh
-      # A sweep's no-action case is per pull request, not per run: the step above says what
-      # it decided about each one, and this says the sweep itself reached the end of the
-      # list. A step that died half way through otherwise looks like one that found nothing.
-      - name: Record the outcome
-        if: ${{ always() && github.event_name == 'pull_request_target' && ((github.event.action == 'closed' && github.event.pull_request.merged == true) || ((github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == github.repository)) }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.conflicts.outcome == 'success' && 'acted' || 'failed' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.conflicts.outcome == 'success' && 'acted' || 'invalid-input' }}
-          route: detect-pr-conflicts
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.conflicts.outcome == 'success' && 'Swept the bot pull requests for conflicts and failed CI; the step log names each one and what was decided.' || 'The conflict sweep did not finish; the step log names the last pull request it reached.' }}"
-
-      # Was the nudge-belt job. Every router run is a chance to start the belt, whose schedule
-      # GitHub delivered about three times a day; this starts one when none has for half an hour
-      # (FR-138). A failure here never fails the router run. Held, like the schedules, until doctor
-      # arms the repository (001 T193): the nudge is the belt's clock as much as its schedule is.
-      - name: Start the belt if none has for half an hour
-        id: nudge
-        if: ${{ !cancelled() && vars.LOOP_ARMED == 'true' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          # The default branch, as every dispatch in this file (FR-025).
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          # The belt's own schedule, so a belt the schedule started counts as recent.
-          BELT_CRON: "23 * * * *"
-          # A merge starts the belt at once, so the work it releases starts (incident I-80).
-          MERGED: ${{ github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true }}
-        run: bash ./.github/actions/belt/nudge-belt/nudge-belt.sh
-      # It runs on almost every router run and wrote no outcome line, so a day's lines
-      # undercounted the runs (FR-173).
-      - name: Record the outcome
-        if: ${{ always() && vars.LOOP_ARMED == 'true' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.nudge.outcome == 'success' && steps.nudge.outputs.outcome || 'failed' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.nudge.outcome == 'success' && steps.nudge.outputs.reason || 'dispatch-refused' }}
-          route: nudge-belt
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.nudge.outputs.reason == 'dispatched' && 'Started a belt; none had for half an hour.' || steps.nudge.outputs.reason == 'belt-recent' && 'A belt is waiting, running or started recently; nothing to start.' || 'Could not start the belt; the next router run will try again.' }}"
-
-      # Was the runner-preflight job, and last on purpose: an offline tier turns the job red, and
-      # every step above has already answered by then. Every job that needs this one asks
-      # `!cancelled()`, so a red preflight never stops the route it chose. Organisation runners
-      # shared to this repository are not in the repository's runner list, so the organisation's
-      # is tried next, and an endpoint the token may not read makes the answer unverifiable
-      # rather than "offline" (FR-070, FR-058). Writes its outcome line through record-outcome:
-      # runner-offline, runner-unverifiable or runners-online (FR-173).
-      - name: Assert an online runner per tier
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-        run: bash ./.github/actions/router/runner-preflight/runner-preflight.sh
-
   call-refine:
-    needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'refine' && needs.classify.outputs.trusted == 'true' }}
+    needs: [classify, authorize]
+    if: needs.classify.outputs.route == 'refine' && needs.authorize.outputs.trusted == 'true'
     uses: ./.github/workflows/agent-refine.lock.yml
     concurrency:
       group: refine-${{ needs.classify.outputs.issue-number }}
@@ -706,12 +501,65 @@ jobs:
       BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
+  # Checks whether an open bot PR already exists for the issue. If it does, implement is
+  # skipped — the merge-gate will handle fixing the existing PR. This prevents duplicate
+  # PRs when retries are triggered after a merge-gate failure.
+  check-implement-pr:
+    needs: [classify, authorize]
+    if: needs.classify.outputs.route == 'implement' && needs.authorize.outputs.trusted == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    # It lists the router's runs and reads the issue's comments for the App's linkage: without
+    # `actions: read` and `issues: read` both readings failed, each read as "nothing there", and
+    # the filter never skipped anything (incident I-94).
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      has-open-pr: ${{ steps.check.outputs.has-open-pr }}
+    steps:
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the linkage the App recorded
+        id: linkage
+        uses: ./.github/actions/tracking/resolve-change-linkage
+        with:
+          token: ${{ github.token }}
+          issue-number: ${{ needs.classify.outputs.issue-number }}
+      - name: Check for existing open bot PR
+        id: check
+        env:
+          MARKER_PR: ${{ steps.linkage.outputs.pr }}
+          MARKER_SOURCE: ${{ steps.linkage.outputs.source }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ needs.classify.outputs.issue-number }}
+          # The run a retry comes from is still in progress while it dispatches -- its own
+          # incomplete job is the dispatcher -- so it is not a duplicate. Counting it dropped
+          # every outage retry (FR-113, incident I-64).
+          RETRY_OF: ${{ inputs.retry-of || '' }}
+          # The profile's implement label: a run its event names is titled `<label> label on #n by ...`.
+          IMPLEMENT_LABEL: "implement"
+        run: bash ./.github/actions/router/check-implement-pr/find-duplicate-implement.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.check.outputs.has-open-pr == 'true' && 'no-action' || 'acted' }}
+          reason: ${{ steps.check.outputs.has-open-pr == 'true' && 'duplicate-in-flight' || 'clear-to-proceed' }}
+          route: implement
+          subject: ${{ format('#{0}', needs.classify.outputs.issue-number) }}
+          detail: "${{ steps.check.outputs.has-open-pr == 'true' && 'An implement run or an open pull request already exists for this issue.' || 'No implement run and no open pull request for this issue, so implement may start.' }}"
+
   call-implement:
     # The lane in the name is how choose-implement-lane sees which lanes are busy (I-71).
     name: call-implement (lane ${{ needs.classify.outputs.implement-lane }})
-    needs: classify
-    # `false`, not "not true": an empty answer means the duplicate check did not finish (FR-181).
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'implement' && needs.classify.outputs.trusted == 'true' && needs.classify.outputs.has-open-pr == 'false' }}
+    needs: [classify, authorize, check-implement-pr]
+    if: needs.classify.outputs.route == 'implement' && needs.authorize.outputs.trusted == 'true' && needs.check-implement-pr.outputs.has-open-pr != 'true'
     uses: ./.github/workflows/agent-implement.lock.yml
     concurrency:
       # One group for the repository when `branching.concurrentImplements` is 1, which is the
@@ -737,12 +585,60 @@ jobs:
       BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
+  dispatch-triage:
+    needs: [classify, authorize]
+    if: needs.classify.outputs.route == 'triage' && needs.authorize.outputs.is_outside_collaborator == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Create bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Dispatch trusted triage run
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          # The repository default branch, deliberately, and not the profile's branch point: a
+          # dispatch runs the workflow file at the ref it names, and every event-triggered run
+          # executes the default-branch copy, so a dispatch at `cutFrom` would run whatever
+          # router that branch happens to hold. Under a chain that is a stale one (FR-025).
+          REF: ${{ github.event.repository.default_branch }}
+          ISSUE_NUMBER: ${{ needs.classify.outputs.issue-number }}
+          MODE: ${{ needs.classify.outputs.triage-mode }}
+        run: |
+          set -euo pipefail
+          gh workflow run work-router.yml --repo "$REPO" --ref "$REF" \
+            -f operation=triage \
+            -f issue-number="$ISSUE_NUMBER" \
+            -f mode="$MODE"
+      - name: Check out the outcome action
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/outcome/record-outcome
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || 'acted' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || 'dispatched' }}
+          route: triage
+          subject: ${{ format('#{0}', needs.classify.outputs.issue-number) }}
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || 'Dispatched a trusted triage run for an outside collaborator''s issue.' }}"
+
   call-triage:
-    needs: classify
+    needs: [classify, authorize]
     # Triage on issue open is for outside collaborators only (handled by dispatch-triage).
     # A trusted actor who opens an issue should not start triage — they can add refine or implement
     # labels or manually dispatch triage. All other triage routes (labeled, comment, dispatch) are trusted.
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'triage' && needs.classify.outputs.trusted == 'true' && !(github.event_name == 'issues' && github.event.action == 'opened') }}
+    if: needs.classify.outputs.route == 'triage' && needs.authorize.outputs.trusted == 'true' && !(github.event_name == 'issues' && github.event.action == 'opened')
     uses: ./.github/workflows/agent-triage.lock.yml
     concurrency:
       group: triage-${{ needs.classify.outputs.issue-number }}
@@ -758,8 +654,8 @@ jobs:
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
   call-apply-review:
-    needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'apply-review' && needs.classify.outputs.trusted == 'true' }}
+    needs: [classify, authorize]
+    if: needs.classify.outputs.route == 'apply-review' && needs.authorize.outputs.trusted == 'true'
     uses: ./.github/workflows/agent-apply-review.lock.yml
     concurrency:
       group: pr-feedback-${{ needs.classify.outputs.pr-number }}
@@ -774,6 +670,48 @@ jobs:
       BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
+  # Which branch is this gate's pull request aimed at? (FR-033)
+  #
+  # The classifier is pure: it is given an event and answers a route, and it is never given
+  # the forge. So the base cannot come from there, and it cannot come from a step inside the
+  # gate either -- a concurrency key is evaluated when the job starts, so a key that depends
+  # on the job's own steps is a key that cannot exist. It is resolved here, in a job of its
+  # own, before the caller that needs it.
+  resolve-merge-base:
+    needs: classify
+    if: needs.classify.outputs.route == 'merge-gate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      base: ${{ steps.resolve.outputs.base }}
+    steps:
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve the pull request's base branch
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.classify.outputs.pr-number }}
+          DISPATCH_BASE: ${{ inputs.base-branch }}
+          KNOWN_BRANCHES: "dev,test,main"
+          FALLBACK_BASE: "dev"
+        run: bash ./.github/actions/router/resolve-merge-base/resolve-merge-base.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: acted
+          reason: clear-to-proceed
+          route: merge-gate
+          subject: ${{ format('#{0}', needs.classify.outputs.pr-number) }}
+          detail: "The merge belt for this run is keyed on ${{ steps.resolve.outputs.base }}."
+
   # One gate per pull request at a time: a second gate for the same pull request waits for the
   # first. Gates for different pull requests review in parallel (T280).
   #
@@ -784,9 +722,8 @@ jobs:
   # because a promotion into a later stage has no reason to wait for feature work into an
   # earlier one (FR-033).
   call-merge-gate:
-    needs: classify
-    # A base that was not resolved is no key at all: the belt would be one queue (FR-033).
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'merge-gate' && needs.classify.outputs.merge-base != '' }}
+    needs: [classify, resolve-merge-base]
+    if: needs.classify.outputs.route == 'merge-gate'
     uses: ./.github/workflows/agent-merge-gate.lock.yml
     concurrency:
       group: merge-gate-pr-${{ needs.classify.outputs.pr-number || github.run_id }}
@@ -804,7 +741,7 @@ jobs:
       attempts_so_far: ${{ needs.classify.outputs.merge-gate-attempts }}
       # A green CI run on a person's pull request, in shadow mode (FR-027).
       human-only: ${{ needs.classify.outputs.human-only || 'false' }}
-      merge-base: ${{ needs.classify.outputs.merge-base }}
+      merge-base: ${{ needs.resolve-merge-base.outputs.base }}
     secrets:
       OPENAI_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CODEX_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -813,7 +750,7 @@ jobs:
 
   call-audit:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'audit' }}
+    if: needs.classify.outputs.route == 'audit'
     uses: ./.github/workflows/agent-audit.lock.yml
     concurrency:
       group: audit
@@ -832,7 +769,7 @@ jobs:
     # may ask for no more than its caller grants, and a narrower grant is a startup failure with
     # no log; the worker itself is read-all and writes only through its conclude job.
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'docs-audit' }}
+    if: needs.classify.outputs.route == 'docs-audit'
     uses: ./.github/workflows/agent-docs-audit.lock.yml
     concurrency:
       group: docs-audit
@@ -847,8 +784,8 @@ jobs:
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
   call-release:
-    needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'release' && needs.classify.outputs.trusted == 'true' }}
+    needs: [classify, authorize]
+    if: needs.classify.outputs.route == 'release' && needs.authorize.outputs.trusted == 'true'
     uses: ./.github/workflows/agent-release.lock.yml
     permissions: write-all
     with:
@@ -860,7 +797,7 @@ jobs:
   bot-approve:
     needs: classify
     if: >
-      !cancelled() && needs.classify.outputs.route == 'bot-approve' &&
+      needs.classify.outputs.route == 'bot-approve' &&
         (github.actor == 'app/github-actions' || github.actor == 'agenticfactorylabs-loop[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -899,6 +836,22 @@ jobs:
           subject: ${{ github.head_ref || '-' }}
           detail: "${{ steps.approve.outputs.approved == '0' && 'No runs were waiting for approval on this branch.' || format('Approved {0} run(s) waiting on this branch.', steps.approve.outputs.approved) }}"
 
+  # Conflict watcher for bot pull requests. Merge-conflict state is only available from the
+  # mergeability API, which the pure classifier cannot read, so this is an event-gated
+  # deterministic dispatcher rather than a classify route (it runs alongside bot-approve on
+  # the same pull_request_target event). It NEVER checks out or runs pull request code — it
+  # reads mergeability through the API and dispatches the Merge Gate — so it is safe on
+  # pull_request_target. Two entry points:
+  #   opened / reopened / synchronize → check the pull request that changed. Gated to this
+  #     repository's own branches so a fork PR never starts this App-token job.
+  #   closed & merged                 → the target branch moved, so re-check every open bot
+  #     pull request that may have just become conflicted (the "main changed after another PR
+  #     merged" case). A merge into the default branch is an inherently trusted internal event.
+  # It dispatches only for bot-authored, open, non-draft pull requests whose head is this
+  # repository AND whose CI has already concluded (dispatching while CI is still pending would
+  # make the gate read a 'pending' verdict and prematurely ask for human review; that PR is
+  # covered by the CI-completion route instead). The gate's subject job re-validates ownership
+  # before any agent runs.
   # Every post-merge transition, in one place, for a merge by anybody. The gate used to do
   # this for the merges it made, which left a human's merge doing nothing at all: the labels
   # stayed, the issue stayed open, and the board said work was in flight that had landed
@@ -909,19 +862,20 @@ jobs:
   # matrix asserts that the re-entry classifies to no route.
   stage-merge:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'stage-merge' }}
+    if: needs.classify.outputs.route == 'stage-merge'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
-      # `contents: write` for the hotfix carry-back's branch; the checkout needs at least
-      # `contents: read`: a `permissions:` block is exhaustive, and on a private repository a
-      # checkout without it fails with `repository not found` (22/09/2026).
-      contents: write
+      # `contents: read` because this job checks out. A `permissions:` block is
+      # exhaustive -- every scope it does not name is `none` -- and on a public
+      # repository checkout still succeeds without it, because a public repository is
+      # readable without a token at all. On a private one the same job fails with
+      # `repository not found`, which reads as a missing repository rather than a
+      # missing scope. A served repository is public and never showed it (22/09/2026).
+      contents: read
       issues: write
       pull-requests: write
     env:
-      HOTFIX_LABEL: "hotfix"
-      TRUNK: "dev"
       IMPLEMENT_LABEL: "implement"
       WORKING_LABEL: "bot-working"
       REVIEW_LABEL: "review"
@@ -1069,19 +1023,39 @@ jobs:
           # issues and an outcome naming one of them reads as though the others were missed.
           detail: "${{ steps.carry-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.change.outputs.issue == '' && 'The pull request closed on a stage but belongs to no issue this loop knows.' || needs.classify.outputs.pr-merged == 'true' && format('Issue #{0} reached {1} ({2} issue(s) carried).', steps.change.outputs.issue, needs.classify.outputs.pr-base, steps.change.outputs.issue_count) || format('Pull request closed without merging; issue #{0} released.', steps.change.outputs.issue) }}"
 
-      # Was the hotfix-back job, folded in here (007 T282). A hotfix goes to the release branch
-      # first, because that is what is in production, and then back to the trunk -- in that
-      # order, or the next release cuts a branch without it and the fix is lost at the next cut.
-      # Nobody remembers to do this by hand at the moment they are shipping a hotfix, which is
-      # why it is the route's job (FR-055). Each step asks `!cancelled()`, so a failed label
-      # step above never stops the carry-back.
-      #
-      # Its own App token: a pull request opened with the plain workflow token starts no
-      # checks, and a cherry-pick-back that arrives with no CI is a change nobody assessed
-      # landing on the trunk. The label work above keeps the plain token.
+  # A hotfix goes to the release branch first, because that is what is in production, and
+  # then back to the trunk -- in that order, or the next release cuts a branch without it and
+  # the fix is lost at the next cut. Nobody remembers to do this by hand at the moment they
+  # are shipping a hotfix, which is why it is the route's job (FR-055).
+  #
+  # Its own job with the App token: a pull request opened with the plain workflow token
+  # starts no checks, and a cherry-pick-back that arrives with no CI is a change nobody
+  # assessed landing on the trunk. stage-merge keeps the plain token for its label work,
+  # which is what its own event grants and all it needs.
+  hotfix-back:
+    needs: classify
+    if: needs.classify.outputs.route == 'stage-merge' && needs.classify.outputs.pr-merged == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    env:
+      HOTFIX_LABEL: "hotfix"
+      TRUNK: "dev"
+    steps:
+      # Unconditional, and first. The decide step below runs a script out of the workspace
+      # that sources `resolve-pr-issue.sh`, so the workspace has to exist before it runs -- this checkout used to
+      # sit after it, conditioned on the decision it had not made yet, and the job failed on
+      # every merge into a release branch with "No such file or directory". The route matrix
+      # greps the router's text and cannot see step order; only a run shows it.
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Decide whether this merge is a hotfix on a release branch
         id: decide
-        if: ${{ !cancelled() && needs.classify.outputs.pr-merged == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -1090,20 +1064,20 @@ jobs:
           LINKED: ${{ needs.classify.outputs.linked-issue }}
         run: bash ./.github/actions/stages/hotfix-back/decide-hotfix-back.sh
       - name: Generate App token for the carry-back
-        if: ${{ !cancelled() && steps.decide.outputs.carry == 'true' }}
+        if: steps.decide.outputs.carry == 'true'
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_PRIVATE_KEY }}
       - name: Check out the history the cherry-pick needs
-        if: ${{ !cancelled() && steps.decide.outputs.carry == 'true' }}
+        if: steps.decide.outputs.carry == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
       - name: Open the carry-back pull request
-        if: ${{ !cancelled() && steps.decide.outputs.carry == 'true' }}
+        if: steps.decide.outputs.carry == 'true'
         id: carry
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -1124,13 +1098,81 @@ jobs:
           subject: ${{ format('#{0}', steps.decide.outputs.issue) }}
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.carry.outputs.carried == 'true' && format('The hotfix on {0} is on its way back to {1}.', needs.classify.outputs.pr-base, 'the trunk') || 'The hotfix does not apply cleanly onto the trunk; nothing was pushed.' }}"
 
+  detect-pr-conflicts:
+    needs: classify
+    if: >
+      github.event_name == 'pull_request_target' &&
+      (
+        (github.event.action == 'closed' && github.event.pull_request.merged == true) ||
+        (
+          (github.event.action == 'opened' ||
+           github.event.action == 'reopened' ||
+           github.event.action == 'synchronize') &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      - name: Checkout for App token action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Dispatch Merge Gate for conflicting bot pull requests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          # The repository default branch, deliberately, and not the profile's branch point: a
+          # dispatch runs the workflow file at the ref it names, and every event-triggered run
+          # executes the default-branch copy, so a dispatch at `cutFrom` would run whatever
+          # router that branch happens to hold. Under a chain that is a stale one (FR-025).
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ACTION: ${{ github.event.action }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          # The branch the merged pull request moved, which is the only branch whose open
+          # pull requests this merge can have invalidated (FR-037).
+          MERGED_BASE: ${{ github.event.pull_request.base.ref }}
+          CI_WORKFLOW_NAME: "CI"
+          MERGE_GATE_ATTEMPTS: "3"
+          # The auto-merge policy as installed, so a clean assessment left to a person is looked at
+          # again once its base merges unattended (FR-109).
+          AUTO_MERGE_MODE: "off"
+          AUTO_MERGE_TARGETS: ""
+          # How a red pull request whose base moved after its CI run takes the new base: the forge
+          # updates the branch under merge or squash, a person under rebase (001 T243).
+          MERGE_METHOD: "rebase"
+          REVIEW_LABEL: "review"
+        # The sweep is a script, so a test can run it under a stubbed gh (FR-174).
+        run: bash ./.github/actions/gate/detect-pr-conflicts/detect-pr-conflicts.sh
+      # A sweep's no-action case is per pull request, not per run: the step above says what
+      # it decided about each one, and this says the sweep itself reached the end of the
+      # list. A job that died half way through otherwise looks like one that found nothing.
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || job.status == 'success' && 'acted' || 'failed' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || job.status == 'success' && 'acted' || 'invalid-input' }}
+          route: detect-pr-conflicts
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || job.status == 'success' && 'Swept the bot pull requests for conflicts and failed CI; the step log names each one and what was decided.' || 'The conflict sweep did not finish; the step log names the last pull request it reached.' }}"
+
   # Base churn (T236): CI finished on a person's push to a stage branch, and the open agent pull
   # requests that push left conflicting are named on the merged pull request it came from, or on
   # the commit. Rides the CI run the push already started; the classifier admits a person's push
   # only, because the conflict sweep above already re-gates the loop's own merges.
   base-churn:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'base-churn' }}
+    if: needs.classify.outputs.route == 'base-churn'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # One notice per pushed commit: a CI re-run on the same push queues behind the first and
@@ -1182,12 +1224,61 @@ jobs:
           subject: ${{ steps.notify.outputs.subject || '-' }}
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.notify.outcome == 'failure' && 'The base-churn notice stopped on an error; the step log says where.' || steps.notify.outputs.reason == 'churn-reported' && format('Told {0} which open agent pull requests the push of {1} to {2} left conflicting.', steps.notify.outputs.subject, github.event.workflow_run.head_sha, github.event.workflow_run.head_branch) || steps.notify.outputs.reason == 'churn-already-reported' && format('{0} has already been told what this push invalidated.', steps.notify.outputs.subject) || format('The push to {0} left no open agent pull request conflicting.', github.event.workflow_run.head_branch) }}"
 
+  # Every router run is a chance to start the belt, whose schedule GitHub delivered
+  # about three times a day; this starts one when none has for half an hour (FR-138). No model,
+  # no checkout of anything but its own script, and a failure here never fails the router run.
+  # Held, like the schedules, until doctor arms the repository (001 T193): the nudge is the
+  # belt's clock as much as its schedule is.
+  nudge-belt:
+    needs: classify
+    if: always() && needs.classify.outputs.route != 'belt' && vars.LOOP_ARMED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out the nudge script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/belt/nudge-belt
+            .github/actions/lib/router-dispatch
+            .github/actions/outcome/record-outcome
+      - name: Create bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Start the belt if none has for half an hour
+        id: nudge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          # The default branch, as every dispatch in this file (FR-025).
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # The belt's own schedule, so a belt the schedule started counts as recent.
+          BELT_CRON: "23 * * * *"
+          # A merge starts the belt at once, so the work it releases starts (incident I-80).
+          MERGED: ${{ github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true }}
+        run: bash ./.github/actions/belt/nudge-belt/nudge-belt.sh
+      # It runs on almost every router run and wrote no outcome line, so a day's lines
+      # undercounted the runs (FR-173).
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.nudge.outcome == 'success' && steps.nudge.outputs.outcome || 'failed' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.nudge.outcome == 'success' && steps.nudge.outputs.reason || 'dispatch-refused' }}
+          route: nudge-belt
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.nudge.outputs.reason == 'dispatched' && 'Started a belt; none had for half an hour.' || steps.nudge.outputs.reason == 'belt-recent' && 'A belt is waiting, running or started recently; nothing to start.' || 'Could not start the belt; the next router run will try again.' }}"
+
   belt:
-    # Its own clock and dispatch only: no other event routes here, so the front job is skipped
-    # for these and this is the run's one job (FR-182).
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.operation == 'belt')
-      || (github.event_name == 'schedule' && github.event.schedule == '23 * * * *')
+    needs: classify
+    if: needs.classify.outputs.route == 'belt'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # One belt at a time (FR-136). Two overlapping belts both dispatched gates past each other's
@@ -1216,34 +1307,13 @@ jobs:
       WORKING_LABEL: "bot-working"
       HOLD_LABEL: "hold"
       PR_PENDING_LABEL: "pr-pending"
-      # The promotion clock, so a promotion the schedule started counts as one waiting (FR-183).
-      PROMOTE_CRON: "41 * * * *"
     steps:
       - name: Checkout for App token action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The run's only job on its own clock or dispatch (FR-182): the classifier still decides,
-      # here, so the route and the outcome line are the ones the front job would have written.
-      # Scheduled runs are inert until doctor arms the repository (001 T193).
-      - name: Classify event into a single route
-        id: route
-        if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'
-        uses: ./.github/actions/router/classify-route
-        with:
-          token: ${{ github.token }}
-      - name: Record the outcome
-        if: always()
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.route.outcome == 'skipped' && 'no-action' || steps.route.outputs.route == 'none' && 'no-action' || 'acted' }}
-          reason: ${{ steps.route.outcome == 'skipped' && 'not-armed' || steps.route.outputs.route == 'none' && 'no-route' || 'dispatched' }}
-          route: ${{ steps.route.outputs.route || 'none' }}
-          subject: '-'
-          detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
       - name: Generate App token
         id: app-token
-        if: steps.route.outputs.route == 'belt'
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ secrets.BOT_APP_ID }}
@@ -1251,7 +1321,6 @@ jobs:
       # Runs only the default-branch workflow and never checks out pull-request code.
       # External users cannot impersonate github-actions[bot].
       - name: Approve checks and dispatch Merge Gate for trusted bot pull requests
-        if: steps.route.outputs.route == 'belt'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -1356,13 +1425,6 @@ jobs:
             MERGE_METHOD="rebase" \
             bash ./.github/actions/belt/sweeps/sweep-bot-pull-requests.sh ||
             echo "::warning::The pull request sweep did not reach the end of the list; the next sweep will try again."
-
-          # A change waiting between stages starts its promotion here, so promotion needs no clock
-          # of its own on a chain: a merge starts a belt at once (I-80) and this starts promote
-          # (FR-183). Under a strategy with one stage it does nothing.
-          STAGES="dev,test,main" MERGED_STAGE_LABEL="merged-{stage}" \
-            bash ./.github/actions/belt/sweeps/start-due-promotion.sh ||
-            echo "::warning::The due-promotion sweep did not finish; the next belt will look again."
       - name: Rewrite the loop digest when it is a day old
         # One issue listing everything waiting on a person, and the 14-day autonomy figure
         # (feature 009 FR-022, FR-023). The belt runs it on every pass and it writes only when the
@@ -1380,22 +1442,44 @@ jobs:
           title: "Loop digest"
           notify: ""
       - name: Record the outcome
-        if: always() && steps.route.outputs.route == 'belt'
+        if: always()
         uses: ./.github/actions/outcome/record-outcome
         with:
           outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || job.status == 'success' && 'acted' || 'failed' }}
           reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || job.status == 'success' && 'acted' || 'invalid-input' }}
           route: belt
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || job.status == 'success' && 'Reconciled the bot pull requests and the stale reservations; the step log names each one and what was decided.' || 'The hourly belt did not finish; the step log names the last pull request it reached.' }}"
-      # Was the dispatch-docs-audit job (007 T282). The documentation audit's clock (feature 009
-      # FR-028), a section of the belt rather than a schedule: whenever a belt runs, it starts the
-      # audit once the last documentation report and the last audit are both older than
-      # docsAudit.everyDays. Timestamps decide, so a late, missed or doubled belt changes
-      # nothing. Installed only when everyDays is above 0. A failure never fails the belt.
+
+  dispatch-docs-audit:
+    # The documentation audit's clock (feature 009 FR-028), a section of the belt rather than a
+    # schedule: whenever a belt runs, it starts the audit once the last documentation report and
+    # the last audit are both older than docsAudit.everyDays. Timestamps decide, so a late,
+    # missed or doubled belt changes nothing. Installed only when everyDays is above 0.
+    needs: classify
+    if: needs.classify.outputs.route == 'belt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out the starter script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/audit/start-docs-audit
+            .github/actions/lib/router-dispatch
+            .github/actions/outcome/record-outcome
+      - name: Create bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
       - name: Start the documentation audit if it is due
         id: start
-        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -1406,24 +1490,13 @@ jobs:
           REPORT_LABEL: "docs-audit"
         run: bash ./.github/actions/audit/start-docs-audit/start-docs-audit.sh
       - name: Record the outcome
-        if: ${{ always() && steps.route.outputs.route == 'belt' }}
+        if: always()
         uses: ./.github/actions/outcome/record-outcome
         with:
           outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.start.outcome == 'success' && steps.start.outputs.outcome || 'failed' }}
           reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.start.outcome == 'success' && steps.start.outputs.reason || 'dispatch-refused' }}
           route: docs-audit
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.start.outputs.reason == 'dispatched' && 'Started the documentation audit; no report or audit within docsAudit.everyDays.' || steps.start.outputs.reason == 'docs-audit-not-due' && 'The documentation audit is not due yet.' || 'Could not start the documentation audit; the next belt will try again.' }}"
-      # The fleet check the front job makes, last and on every run of this job too (FR-070).
-      - name: Assert an online runner per tier
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          TIER_AGENT: "ubuntu-24.04"
-          TIER_SLIM: "ubuntu-24.04"
-          TIER_CI: "ubuntu-24.04"
-        run: bash ./.github/actions/router/runner-preflight/runner-preflight.sh
 
   # Named `promote`, not `call-promote`: that prefix belongs to jobs that call a worker with
   # an agent inside it, and the metrics collector matches on it. This job runs no model at
@@ -1438,11 +1511,8 @@ jobs:
   # time, so the group is held rather than cancelled: cancelling mid-promotion leaves a
   # branch pushed and no pull request opened.
   promote:
-    # Its own clock and dispatch only: no other event routes here, so the front job is skipped
-    # for these and this is the run's one job (FR-182).
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.operation == 'promote')
-      || (github.event_name == 'schedule' && github.event.schedule == '41 * * * *')
+    needs: classify
+    if: needs.classify.outputs.route == 'promote'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -1458,39 +1528,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The run's only job on its own clock or dispatch (FR-182): the classifier still decides,
-      # here, so the route and the outcome line are the ones the front job would have written.
-      # Scheduled runs are inert until doctor arms the repository (001 T193).
-      - name: Classify event into a single route
-        id: route
-        if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'
-        uses: ./.github/actions/router/classify-route
-        with:
-          token: ${{ github.token }}
-      - name: Record the outcome
-        if: always()
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.route.outcome == 'skipped' && 'no-action' || steps.route.outputs.route == 'none' && 'no-action' || 'acted' }}
-          reason: ${{ steps.route.outcome == 'skipped' && 'not-armed' || steps.route.outputs.route == 'none' && 'no-route' || 'dispatched' }}
-          route: ${{ steps.route.outputs.route || 'none' }}
-          subject: '-'
-          detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
       - name: Create bot token
         id: app-token
-        if: steps.route.outputs.route == 'promote' || vars.LOOP_ARMED == 'true'
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_PRIVATE_KEY }}
       - name: Promote the changes that are ready
         id: promote
-        if: steps.route.outputs.route == 'promote'
         uses: ./.github/actions/stages/promote-change
         with:
           token: ${{ steps.app-token.outputs.token }}
       - name: Record the outcome
-        if: always() && steps.route.outputs.route == 'promote'
+        if: always()
         uses: ./.github/actions/outcome/record-outcome
         with:
           # A step that died reported `acted / promoted` with a hole where the count goes,
@@ -1503,40 +1553,6 @@ jobs:
           # opens nothing, and it reported opening one anyway. The count is of things moved,
           # and the step log is where the reader finds out what kind (FR-055, FR-058).
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.promote.outcome == 'failure' && 'The promotion route stopped on an error; the step log says which change it was working on.' || steps.promote.outputs.reason == 'stage-red' && format('A stage it would promote from is red ({0}): its required check failed at the stage''s tip, so nothing leaves that stage until CI is green there again. Promotions opened from the other stages: {1}.', steps.promote.outputs.red-stages, steps.promote.outputs.promoted) || steps.promote.outputs.promoted == '0' && 'Nothing was ready to promote; the step log says what was considered and why each one waited.' || format('The promotion route moved {0} thing(s); the step log says which.', steps.promote.outputs.promoted) }}"
-      # Any router run other than the belt's own starts the belt when none has for half an hour
-      # (FR-138); a failure here never fails the run.
-      - name: Start the belt if none has for half an hour
-        id: nudge
-        if: ${{ !cancelled() && vars.LOOP_ARMED == 'true' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          # The default branch, as every dispatch in this file (FR-025).
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          # The belt's own schedule, so a belt the schedule started counts as recent.
-          BELT_CRON: "23 * * * *"
-          MERGED: "false"
-        run: bash ./.github/actions/belt/nudge-belt/nudge-belt.sh
-      - name: Record the outcome
-        if: ${{ always() && vars.LOOP_ARMED == 'true' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.nudge.outcome == 'success' && steps.nudge.outputs.outcome || 'failed' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.nudge.outcome == 'success' && steps.nudge.outputs.reason || 'dispatch-refused' }}
-          route: nudge-belt
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.nudge.outputs.reason == 'dispatched' && 'Started a belt; none had for half an hour.' || steps.nudge.outputs.reason == 'belt-recent' && 'A belt is waiting, running or started recently; nothing to start.' || 'Could not start the belt; the next router run will try again.' }}"
-      # The fleet check the front job makes, last and on every run of this job too (FR-070).
-      - name: Assert an online runner per tier
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          TIER_AGENT: "ubuntu-24.04"
-          TIER_SLIM: "ubuntu-24.04"
-          TIER_CI: "ubuntu-24.04"
-        run: bash ./.github/actions/router/runner-preflight/runner-preflight.sh
 
   # The other direction of the chain, and named `sync-stages` for the same reason `promote`
   # is not `call-sync-stages`: no model runs here at all. Which content an earlier stage is
@@ -1550,10 +1566,8 @@ jobs:
   # Held rather than cancelled, because a run cancelled mid-carry leaves a branch pushed and
   # no pull request opened.
   sync-stages:
-    # Its own clock and dispatch only: no other event routes here, so the front job is skipped
-    # for these and this is the run's one job (FR-182).
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.operation == 'sync-stages')
+    needs: classify
+    if: needs.classify.outputs.route == 'sync-stages'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -1568,41 +1582,21 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The run's only job on its own clock or dispatch (FR-182): the classifier still decides,
-      # here, so the route and the outcome line are the ones the front job would have written.
-      # Scheduled runs are inert until doctor arms the repository (001 T193).
-      - name: Classify event into a single route
-        id: route
-        if: github.event_name != 'schedule' || vars.LOOP_ARMED == 'true'
-        uses: ./.github/actions/router/classify-route
-        with:
-          token: ${{ github.token }}
-      - name: Record the outcome
-        if: always()
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.route.outcome == 'skipped' && 'no-action' || steps.route.outputs.route == 'none' && 'no-action' || 'acted' }}
-          reason: ${{ steps.route.outcome == 'skipped' && 'not-armed' || steps.route.outputs.route == 'none' && 'no-route' || 'dispatched' }}
-          route: ${{ steps.route.outputs.route || 'none' }}
-          subject: '-'
-          detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
       - name: Create bot token
         id: app-token
-        if: steps.route.outputs.route == 'sync-stages' || vars.LOOP_ARMED == 'true'
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_PRIVATE_KEY }}
       - name: Carry what the earlier stages are missing
         id: sync
-        if: steps.route.outputs.route == 'sync-stages'
         uses: ./.github/actions/stages/sync-stages
         with:
           token: ${{ steps.app-token.outputs.token }}
           auto-merge-mode: "off"
           auto-merge-targets: ""
       - name: Record the outcome
-        if: always() && steps.route.outputs.route == 'sync-stages'
+        if: always()
         uses: ./.github/actions/outcome/record-outcome
         with:
           # The reason is read before the count: a run that repaired two hops and handed a
@@ -1612,40 +1606,6 @@ jobs:
           reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.sync.outputs.reason || (steps.sync.outputs.opened == '0' && 'stages-aligned' || 'acted') }}
           route: sync-stages
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.sync.outputs.opened == '0' && 'Every stage carries the content of the ones after it, or the step log says which pair could not be carried and why.' || format('Opened {0} pull request(s) carrying content back down the chain.', steps.sync.outputs.opened) }}"
-      # Any router run other than the belt's own starts the belt when none has for half an hour
-      # (FR-138); a failure here never fails the run.
-      - name: Start the belt if none has for half an hour
-        id: nudge
-        if: ${{ !cancelled() && vars.LOOP_ARMED == 'true' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          # The default branch, as every dispatch in this file (FR-025).
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          # The belt's own schedule, so a belt the schedule started counts as recent.
-          BELT_CRON: "23 * * * *"
-          MERGED: "false"
-        run: bash ./.github/actions/belt/nudge-belt/nudge-belt.sh
-      - name: Record the outcome
-        if: ${{ always() && vars.LOOP_ARMED == 'true' }}
-        uses: ./.github/actions/outcome/record-outcome
-        with:
-          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.nudge.outcome == 'success' && steps.nudge.outputs.outcome || 'failed' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.nudge.outcome == 'success' && steps.nudge.outputs.reason || 'dispatch-refused' }}
-          route: nudge-belt
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.nudge.outputs.reason == 'dispatched' && 'Started a belt; none had for half an hour.' || steps.nudge.outputs.reason == 'belt-recent' && 'A belt is waiting, running or started recently; nothing to start.' || 'Could not start the belt; the next router run will try again.' }}"
-      # The fleet check the front job makes, last and on every run of this job too (FR-070).
-      - name: Assert an online runner per tier
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          TIER_AGENT: "ubuntu-24.04"
-          TIER_SLIM: "ubuntu-24.04"
-          TIER_CI: "ubuntu-24.04"
-        run: bash ./.github/actions/router/runner-preflight/runner-preflight.sh
 
   # CI failed on a push to a stage branch, or on a promotion or back-propagation pull request,
   # and handed it over from inside CI (FR-153). Nothing else would fix it: the gate's agent fixes
@@ -1659,7 +1619,7 @@ jobs:
   # whether a fix is already open are all questions the forge answers.
   ci-break:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'ci-break' }}
+    if: needs.classify.outputs.route == 'ci-break'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -1707,7 +1667,7 @@ jobs:
 
   audit-close:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'audit-close' }}
+    if: needs.classify.outputs.route == 'audit-close'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -1738,7 +1698,7 @@ jobs:
 
   cleanup-artifacts:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'cleanup-artifacts' && !github.event.repository.fork }}
+    if: needs.classify.outputs.route == 'cleanup-artifacts' && !github.event.repository.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -1770,7 +1730,7 @@ jobs:
 
   validate:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'validate' }}
+    if: needs.classify.outputs.route == 'validate'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1815,7 +1775,7 @@ jobs:
   # Started by hand: gh workflow run work-router.yml -f operation=doctor.
   doctor:
     needs: classify
-    if: ${{ !cancelled() && needs.classify.outputs.route == 'doctor' }}
+    if: needs.classify.outputs.route == 'doctor'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
