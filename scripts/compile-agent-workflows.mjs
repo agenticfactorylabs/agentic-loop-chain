@@ -144,9 +144,11 @@ const REWRITES = [
     // gh-aw defaults NPM_CONFIG_MIN_RELEASE_AGE to 3 days, which blocks any package
     // published in the last three days with ETARGET "No matching version found ... with a
     // date before". Lowered to 1 so a fix released yesterday is usable. This is a
-    // supply-chain cooldown: shortening it accepts a newer package sooner.
+    // supply-chain cooldown: shortening it accepts a newer package sooner. gh-aw v1.3.1 writes it
+    // into every lock but a Copilot one (measured on all five engines, 10/12/2026, feature 014
+    // T046), so a Copilot install compiled to an error until the row named its engines.
     id: "npm release age",
-    when: "always",
+    when: ["opencode", "claude", "codex", "gemini"],
     upstream: "NPM_CONFIG_MIN_RELEASE_AGE is fixed at 3 days with no frontmatter override",
     apply: (t) => t.replace(/NPM_CONFIG_MIN_RELEASE_AGE: ['\"]?3['\"]?/g, "NPM_CONFIG_MIN_RELEASE_AGE: '1'"),
   },
