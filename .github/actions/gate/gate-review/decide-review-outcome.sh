@@ -19,7 +19,10 @@
 #     for changes (incident I-98, Software Factory Manager #949, 09/12/2026: three conflicts with
 #     `dev`, each with its resolution written out, went to a person). This is the one place the rule
 #     loosens the agent's verdict, and only to `changes`, which apply-review answers and the gate
-#     reviews again.
+#     reviews again. With no blocker or major at all the same holds (incident I-101, Software Factory
+#     Manager #977, 10/12/2026: every earlier finding fixed, but a conflicting head has no CI run, so
+#     the agent said `review` for want of CI): a person cannot judge a pull request the forge cannot
+#     merge, and the gate reviews the resolved head again, with its CI, before anyone is asked.
 #   - A promotion is not changed by apply-review: it carries changes that each passed the gate,
 #     and a request for changes on it goes to a person instead.
 #   - The rounds are capped. Each change request the gate has already made on this pull request
@@ -66,8 +69,8 @@ case "$outcome" in
     fi
     ;;
   review)
-    if [ "${HAS_CONFLICTS:-false}" = true ] && [ "$serious" -gt 0 ] && [ "$about_conflict" -eq "$serious" ]; then
-      why="The agent said review, but every finding is the conflict with the base, which apply-review resolves; that is a change, not a person's call (I-98)."
+    if [ "${HAS_CONFLICTS:-false}" = true ] && [ "$about_conflict" -eq "$serious" ]; then
+      why="The agent said review, but the pull request conflicts with its base and every blocker or major finding, if any, is that conflict, which apply-review resolves; that is a change, not a person's call (I-98, I-101)."
       outcome=changes
     fi
     ;;
