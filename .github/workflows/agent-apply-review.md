@@ -239,6 +239,17 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ needs.subject.outputs.pr }}
         run: bash ./.github/actions/review/ask-for-re-review/ask-for-re-review.sh
+      # The gate starts on CI, and no CI runs on a head that conflicts with its base: a base that
+      # moved during the run left Manager #977 with neither (incident I-104).
+      - name: Hand a conflicting head to the gate
+        if: needs.validate_output.outputs.outcome == 'implemented' && steps.apply.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ needs.subject.outputs.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash ./.github/actions/review/hand-conflict-to-gate/hand-conflict-to-gate.sh
       - name: Flag review outcome
         if: needs.validate_output.outputs.outcome != 'implemented'
         uses: ./.github/actions/forge/add-issue-labels
