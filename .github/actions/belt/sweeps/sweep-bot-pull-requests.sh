@@ -17,6 +17,10 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/gate-dispatch/gate-dispatch.sh"
 # shellcheck source=SCRIPTDIR/../../lib/approve-runs/approve-runs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/approve-runs/approve-runs.sh"
+# shellcheck source=SCRIPTDIR/../../lib/mergeable/mergeable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/mergeable/mergeable.sh"
+# shellcheck source=SCRIPTDIR/../../lib/conflict-route/conflict-route.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/conflict-route/conflict-route.sh"
 
 # Read once per sweep: run id and branch of every CI run waiting for approval.
 waiting="$(waiting_runs 2>/dev/null | tr -d '\r' | awk -F'\t' -v n="$CI_WORKFLOW_NAME" '$3 == "pull_request" && $4 == n { print $1 "\t" $2 }')" ||
@@ -43,6 +47,15 @@ gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" |
       done || echo "::warning::Could not list PR #$pr_number's runs awaiting approval; the next sweep will try again."
 
     if ! ci="$(gate_ci "$pr_number" "$head_sha" "$branch")"; then
+      # No CI on a head that conflicts with its base is the forge, not a missing event: it raises
+      # none for such a pull request, a person's review included. The belt routes it instead of
+      # handing it to a person with the wrong reason (incident I-105).
+      read -r merge_mergeable merge_state _ <<<"$(MERGEABLE_POLLS="${MERGEABLE_POLLS:-3}" pr_merge_state "$pr_number")"
+      if merge_conflict "$merge_mergeable" "$merge_state"; then
+        route_conflicting_pr "$pr_number" "$head_sha" ||
+          echo "::warning::PR #$pr_number conflicts with its base and could not be routed; the next sweep will try again."
+        continue
+      fi
       # A pull request opened with the workflow token raises no events, so its CI may never
       # start at all (FR-069). Warning about it every hour is a message nobody reads and a pull
       # request nobody looks at, so after the wait it becomes a review: the label is what a
