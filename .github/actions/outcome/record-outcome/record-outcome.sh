@@ -33,6 +33,9 @@ readonly REASONS=(
   # The change is ready and the forge owns the merge now: a repository rule is holding the
   # pull request, auto-merge is armed, and it lands when the rule is satisfied (FR-080).
   merge-armed
+  # The gate's verdict was merge and the merge did not happen: it failed, the forge refused it,
+  # or a step before it failed (Software Factory Manager #1096).
+  merge-not-done
   # The gate in shadow on a person's pull request posted its advisory verdict and changed
   # nothing (feature 007 X11, FR-027).
   advised

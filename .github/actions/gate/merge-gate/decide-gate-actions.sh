@@ -24,7 +24,7 @@
 #   MERGEABLE        `true` when the forge will take the merge as it stands
 #   DEFERRABLE       `true` when a rule is holding it and auto-merge can wait for the rule
 #   ARMED            `true` when auto-merge was armed
-#   MERGE_OUTCOME    the outcome of the merge step
+#   MERGE_OUTCOME    the outcome of the merge step; only `success` is a merge
 #   APPLY_OUTCOME    the outcome of the step that applies the agent's output
 #   CONFLICT         `true` when the forge refused the merge because it conflicts with its base
 #   RETURNED         `true` when that conflict went back to the gate (incident I-89)
@@ -122,6 +122,15 @@ decide_gate_actions() {
     say_approved=true
   fi
 
+  # The verdict asked for an unattended merge, nothing held, armed or returned it, and the merge
+  # step did not succeed: it failed, or a step before it failed and it never ran. The line said
+  # "merged" here, and Software Factory Manager #1096 (10/12/2026) sat open behind that line: a
+  # timed-out comment stopped the job before the merge.
+  local not_merged=false
+  if [ "$unattended" = true ] && [ "$held" != true ] && [ "$returned" != true ] && [ "$armed" != true ] && [ "$merged" != success ]; then
+    not_merged=true
+  fi
+
   # The run's outcome line (FR-084), first match wins, in the order the old expression read.
   local refused_review=false
   [ "$outcome" = changes ] && [ "$request" = failure ] && refused_review=true
@@ -129,6 +138,8 @@ decide_gate_actions() {
     record_outcome="handed-to-human"
   elif [ "$refused_review" = true ]; then
     record_outcome="handed-to-human"
+  elif [ "$not_merged" = true ]; then
+    record_outcome=failed
   elif [ "$unattended" = true ]; then
     record_outcome=acted
   elif [ "$outcome" = review ]; then
@@ -156,6 +167,9 @@ decide_gate_actions() {
   elif [ "$armed" = true ]; then
     record_reason="merge-armed"
     record_detail='The pull request is marked ready; the forge merges it when the rule holding it is satisfied.'
+  elif [ "$not_merged" = true ]; then
+    record_reason="merge-not-done"
+    record_detail='The verdict was merge, but the merge did not happen: it failed, the forge would not take it, or a step before it failed. The steps above say which.'
   elif [ "$unattended" = true ]; then
     record_reason=merged
     record_detail='The pull request was merged.'
