@@ -810,6 +810,11 @@ jobs:
       # lifecycle is; this is what a reviewer opening the pull request sees. Carrying the
       # marker and the Verdict line makes the router's verdict detection independent of
       # whether the model remembered the marker.
+      #
+      # Not continue-on-error: the belt and the router find the verdict by this comment, so one
+      # that did not post must fail loudly. The action checks whether a comment the forge
+      # answered with a 5xx was written all the same before it retries (Software Factory
+      # Manager #1096, 10/12/2026: a 504 on a posted comment skipped the merge).
       - name: Show the verdict on the pull request
         uses: ./.github/actions/forge/create-issue-comment
         with:
