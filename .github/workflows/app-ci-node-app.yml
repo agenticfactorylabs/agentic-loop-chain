@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/templates/ci/app-ci-node-app.yml. Profile digest: 4bbedbf336d9. Template digest: 3bb1e0a8868e. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/templates/ci/app-ci-node-app.yml. Profile digest: de82a940d1dc. Template digest: 3bb1e0a8868e. Update with `software-factory update --force`; consumer edits may be overwritten.
 name: "CI"
 
 # A single Node application: install, lint, build, test, and its end-to-end tests when the profile
