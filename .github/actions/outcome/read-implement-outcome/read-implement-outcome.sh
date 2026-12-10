@@ -21,7 +21,12 @@
 #   REPO, RUN_ID        for the log fallback, with GH_TOKEN
 #   LOG_ATTEMPTS        reads of the log before giving up (default 8)
 #   LOG_RETRY_SECONDS   wait between them (default 15)
-# Writes outcome, phase, reason, declined and source to $GITHUB_OUTPUT.
+# Writes outcome, phase, reason, declined, environment, information and source to $GITHUB_OUTPUT,
+# and questions when information is true.
+#
+# A reason that begins `needs-information:` is the agent saying the issue and the repository do not
+# hold what a criterion needs (007 T282, FR-181). It is neither a decline nor an outage: the rest
+# of the reason is the questions for a person, and the worker sends the issue back to refine.
 set -euo pipefail
 
 PATTERN='outcome=(succeeded|failed|refused) phase=[a-z]+ change=[^ ]+ commits=[0-9]+ reason=[a-z-]+'
@@ -40,7 +45,20 @@ if [ -n "${OUTPUT_FILE:-}" ] && [ -f "$OUTPUT_FILE" ]; then
   if [ "$has_incomplete" = true ]; then
     source=agent-output
     line="$(printf '%s\n' "$incomplete" | grep -oE "$PATTERN" | tail -n 1 || true)"
-    if [ -z "$line" ]; then
+    trimmed="${incomplete#"${incomplete%%[![:space:]]*}"}"
+    case "$trimmed" in
+      needs-information:*)
+        line=""
+        outcome=needs-information
+        phase=none
+        why=needs-information
+        questions="${trimmed#needs-information:}"
+        questions="${questions#"${questions%%[![:space:]]*}"}"
+        questions="${questions//$'\r'/}"
+        echo "The agent needs information the issue does not hold: ${questions}"
+        ;;
+    esac
+    if [ -z "$line" ] && [ -z "$outcome" ]; then
       # Stopped by something other than the pipeline -- the codebase would not build, a tool was
       # missing -- so there is no line, and the agent's own words are the reason.
       outcome=incomplete
@@ -94,7 +112,11 @@ fi
 
 declined=true
 environment=false
-if [ "$outcome" = environment ]; then
+information=false
+if [ "$outcome" = needs-information ]; then
+  declined=false
+  information=true
+elif [ "$outcome" = environment ]; then
   declined=false
   environment=true
 elif [ -n "$line" ]; then
@@ -118,6 +140,14 @@ fi
   echo "reason=${why}"
   echo "declined=${declined}"
   echo "environment=${environment}"
+  echo "information=${information}"
   echo "source=${source}"
+  if [ "$information" = true ]; then
+    # Multi-line: the questions are one per line. The delimiter cannot occur in them by chance.
+    delimiter="QUESTIONS_$(date +%s%N)"
+    echo "questions<<${delimiter}"
+    if [ -n "${questions:-}" ]; then printf '%s\n' "$questions"; else echo "The agent gave no question; the run's log has its explanation."; fi
+    echo "${delimiter}"
+  fi
 } >> "${GITHUB_OUTPUT:-/dev/stdout}"
 echo "The pipeline's outcome (from the ${source}): ${line:-<no line>} -> ${outcome}"
