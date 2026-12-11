@@ -67,9 +67,9 @@ engine:
   version: "2.0.26"
   env:
     # The gateway's endpoint, and only where there is a gateway (FR-076).
-    OPENAI_BASE_URL: https://api.anthropic.com/v1
+    ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
-model: openai/claude-sonnet-5
+model: anthropic/claude-sonnet-5
 
 max-turns: 200
 max-turn-cache-misses: 3000

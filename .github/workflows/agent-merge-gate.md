@@ -578,6 +578,18 @@ jobs:
           route: merge-gate
           subject: ${{ format('#{0}', needs.subject.outputs.pr) }}
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || 'A reviewer has requested changes on this pull request, so the gate leaves it alone until those threads are resolved. Answering a review is apply-review''s job, not the gate''s.' }}"
+      # The deterministic checks (protected files, weakened tests, reach) handed the change to a
+      # person and the agent does not run, so this is the run's outcome: without it the run
+      # wrote no merge-gate line at all (eval gate-test-weakened, 11/12/2026).
+      - name: Say that a person must review this change
+        if: needs.subject.outputs.advise != 'true' && needs.protected_changes.outputs.requires_review == 'true' && needs.subject.outputs.conclusion != 'failure' && needs.subject.outputs.review_blocked != 'true'
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || 'handed-to-human' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || 'review-requested' }}
+          route: merge-gate
+          subject: ${{ format('#{0}', needs.subject.outputs.pr) }}
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || 'The change needs a person before it can merge: it touches protected files, weakens tests or reaches too far. The gate''s comment on the pull request says which.' }}"
 
   reserve:
     needs: subject
@@ -1210,9 +1222,9 @@ engine:
     # The gateway's endpoint, and only where there is a gateway. Under an engine that calls
     # its own host the whole block goes, this comment with it: a variable naming a gateway
     # that is not there configures nothing and reads as though it does (FR-076).
-    OPENAI_BASE_URL: https://api.anthropic.com/v1
+    ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
-model: openai/claude-sonnet-5
+model: anthropic/claude-sonnet-5
 
 max-turns: 300
 max-turn-cache-misses: 3000
