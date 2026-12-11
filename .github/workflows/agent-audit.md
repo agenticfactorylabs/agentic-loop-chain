@@ -33,7 +33,7 @@ name: "Agent: Audit"
 # Shared: network policy only. This workflow owns its Safe Outputs and OpenCode configuration.
 # permissions, engine, model and runs-on cannot be shared , see shared/loop-defaults.md.
 imports:
-  - github/gh-aw/.github/workflows/shared/opencode.md@v1.3.1
+  - github/gh-aw/.github/workflows/shared/opencode.md@v1.4.8
   - shared/loop-defaults.md
   - shared/runner-setup.md
   - shared/opencode-ci.md
