@@ -476,14 +476,14 @@ engine:
     # The gateway's endpoint, and only where there is a gateway. Under an engine that calls
     # its own host the whole block goes, this comment with it: a variable naming a gateway
     # that is not there configures nothing and reads as though it does (FR-076).
-    OPENAI_BASE_URL: https://api.anthropic.com/v1
+    ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
   args:
     # OpenCode's command line. The engines that take their model from the `model:` key above
     # need no arguments, and this block goes with them (FR-076).
     - "--model"
     - "anthropic-compat/claude-sonnet-5"
 
-model: openai/claude-sonnet-5
+model: anthropic/claude-sonnet-5
 max-turns: 500
 max-turn-cache-misses: 4000
 max-ai-credits: 8000
