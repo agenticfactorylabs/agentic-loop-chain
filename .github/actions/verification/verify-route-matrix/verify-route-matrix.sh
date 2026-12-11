@@ -404,7 +404,8 @@ if [ -f "$MERGE_GATE_WORKER_MD" ]; then
       { SHADOW_OK=0; echo "FAIL: the merge gate's ${job} job does not refuse advise mode, so advice on a person's pull request could write" >&2; }
   done
   for step in "Release the issue" "Flag human review" "Explain the merge hold" "Hand the conflict to a human" \
-    "Say why the conflict was not resolved" "Comment on issue - problems found, solving them"; do
+    "Say why the conflict was not resolved" "Comment on issue - problems found, solving them" \
+    "Say that a person must review this change"; do
     # The whole name: "Release the issue" is also the start of review mode's "Release the issue
     # for apply-review", which sits in conclude and is guarded with the job.
     condition="$(grep -A 1 -x -F -e "      - name: ${step}" <<<"$gate_src" | grep -E '^ +if:' || true)"
@@ -1432,7 +1433,7 @@ done < <(sed -n '/^      operation:/,/^      issue-number:/p' "$ROUTER_YML" |
 #
 # A worker the repository did not select is skipped rather than failed -- which capabilities
 # are installed is a different question, asked elsewhere.
-readonly ROUTE_MODELS="agent-implement.md=openai/claude-sonnet-5 agent-refine.md=openai/claude-sonnet-5 agent-triage.md=openai/claude-sonnet-5 agent-apply-review.md=openai/claude-sonnet-5 agent-merge-gate.md=openai/claude-sonnet-5 agent-audit.md=openai/claude-sonnet-5 agent-docs-audit.md=openai/claude-sonnet-5 agent-release.md=openai/claude-sonnet-5"
+readonly ROUTE_MODELS="agent-implement.md=anthropic/claude-sonnet-5 agent-refine.md=anthropic/claude-sonnet-5 agent-triage.md=anthropic/claude-sonnet-5 agent-apply-review.md=anthropic/claude-sonnet-5 agent-merge-gate.md=anthropic/claude-sonnet-5 agent-audit.md=anthropic/claude-sonnet-5 agent-docs-audit.md=anthropic/claude-sonnet-5 agent-release.md=anthropic/claude-sonnet-5"
 
 for pair in $ROUTE_MODELS; do
   worker="${GITHUB_DIR}/workflows/${pair%%=*}"
@@ -1457,7 +1458,7 @@ done
 # probe. Scanning generated output would fail four engines for a name the framework chose,
 # and the lock is derived from the sources this does scan.
 readonly ENGINE_ID="opencode"
-readonly FOREIGN_CREDENTIAL_VARS="ANTHROPIC_API_KEY COPILOT_GITHUB_TOKEN GEMINI_API_KEY"
+readonly FOREIGN_CREDENTIAL_VARS="CODEX_API_KEY COPILOT_GITHUB_TOKEN GEMINI_API_KEY OPENAI_API_KEY"
 
 engine_scan_files() {
   local candidate
