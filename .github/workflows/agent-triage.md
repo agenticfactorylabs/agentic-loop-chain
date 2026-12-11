@@ -40,7 +40,7 @@ description: |
 name: "Agent: Triage Issue"
 
 imports:
-  - github/gh-aw/.github/workflows/shared/opencode.md@v1.3.1
+  - github/gh-aw/.github/workflows/shared/opencode.md@v1.4.8
   - shared/loop-defaults.md
   - shared/runner-setup.md
   - shared/opencode-ci.md
