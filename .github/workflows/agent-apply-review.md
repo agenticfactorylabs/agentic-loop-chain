@@ -385,9 +385,9 @@ engine:
     # The gateway's endpoint, and only where there is a gateway. Under an engine that calls
     # its own host the whole block goes, this comment with it: a variable naming a gateway
     # that is not there configures nothing and reads as though it does (FR-076).
-    OPENAI_BASE_URL: https://api.anthropic.com/v1
+    ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
-model: openai/claude-sonnet-5
+model: anthropic/claude-sonnet-5
 
 max-turns: 300
 max-turn-cache-misses: 3000
