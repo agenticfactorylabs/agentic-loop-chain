@@ -104,7 +104,7 @@ name: "Agent: Merge Gate"
 # Router-only worker. The Work Router owns triggers, classification, and rung 1-2 checks.
 # This workflow receives the classified inputs and runs rung 3+.
 imports:
-  - github/gh-aw/.github/workflows/shared/opencode.md@v1.3.1
+  - github/gh-aw/.github/workflows/shared/opencode.md@v1.4.8
   - shared/loop-defaults.md
   - shared/runner-setup.md
   - shared/opencode-ci.md
