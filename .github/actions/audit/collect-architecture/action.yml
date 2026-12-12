@@ -1,0 +1,96 @@
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/audit/collect-architecture/action.yml. Profile digest: 2939925047d0. Update with software-factory update --force; consumer edits may be overwritten.
+name: Collect architecture facts
+description: |
+  Scans the checkout for the code audit before its agent starts (feature 015 FR-014): module
+  import edges, import cycles, imports that break the declared layers, modules with no tests, the
+  largest files, the files changed most often, and the source files no stack pack can read. Writes
+  the facts as JSON to the agent's folder. Stack-blind and deterministic: the stack packs' values
+  say what a source file is and how an import reads, and the profile's layers say what may import
+  what. No forge call, no model, no network; nothing leaves the runner.
+inputs:
+  root:
+    description: The repository checkout to scan.
+    required: false
+    default: .
+  output-path:
+    description: Where the JSON facts are written.
+    required: false
+    default: /tmp/gh-aw/agent/architecture.json
+  source-files:
+    description: The packs' source-file expressions, one per pack that reads imports, joined by " %% ".
+    required: false
+    default: ""
+  import-statements:
+    description: The packs' import-line expressions, in the same order, joined by " %% ".
+    required: false
+    default: ""
+  import-specifiers:
+    description: The packs' import-target expressions (the last group is the target), in the same order, joined by " %% ".
+    required: false
+    default: ""
+  import-resolve:
+    description: How each pack's targets resolve (relative-path, package-path or module-path), in the same order, joined by " %% ".
+    required: false
+    default: ""
+  test-files:
+    description: An extended regular expression naming a test file.
+    required: false
+    default: ""
+  generated-files:
+    description: An extended regular expression naming a generated file, which the scan skips.
+    required: false
+    default: ""
+  layers:
+    description: The declared layers, each "name=<expression>>may,may", joined by " %% ". Empty is no layer check.
+    required: false
+    default: ""
+  module-depth:
+    description: The directory depth that makes a module. Empty takes each module root and the directory under it.
+    required: false
+    default: ""
+  module-roots:
+    description: The project paths, joined by " %% ".
+    required: false
+    default: ""
+  churn-days:
+    description: The days of history changes are counted over.
+    required: false
+    default: "90"
+  max-facts:
+    description: The most items written per list; the totals are always exact.
+    required: false
+    default: "50"
+outputs:
+  cycles:
+    description: The number of import cycles between modules.
+    value: ${{ steps.scan.outputs.cycles }}
+  breaches:
+    description: The number of imports that break the declared layers.
+    value: ${{ steps.scan.outputs.breaches }}
+  untested:
+    description: The number of modules with source files and no test file.
+    value: ${{ steps.scan.outputs.untested }}
+  complete:
+    description: false when a step of the scan failed and the facts are partial.
+    value: ${{ steps.scan.outputs.complete }}
+runs:
+  using: composite
+  steps:
+    - name: Scan the architecture
+      id: scan
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        OUTPUT: ${{ inputs.output-path }}
+        SOURCE_FILES: ${{ inputs.source-files }}
+        IMPORT_STATEMENTS: ${{ inputs.import-statements }}
+        IMPORT_SPECIFIERS: ${{ inputs.import-specifiers }}
+        IMPORT_RESOLVE: ${{ inputs.import-resolve }}
+        TEST_FILES: ${{ inputs.test-files }}
+        GENERATED_FILES: ${{ inputs.generated-files }}
+        LAYERS: ${{ inputs.layers }}
+        MODULE_DEPTH: ${{ inputs.module-depth }}
+        MODULE_ROOTS: ${{ inputs.module-roots }}
+        CHURN_DAYS: ${{ inputs.churn-days }}
+        MAX_FACTS: ${{ inputs.max-facts }}
+      run: bash "${GITHUB_ACTION_PATH}/collect.sh"

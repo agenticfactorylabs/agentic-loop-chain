@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-refine.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-refine.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   REPO_RULES: "Refine only the selected issue into a grounded, implementation-ready user story. Read repository documentation for domain context. Write acceptance criteria that match existing patterns. Do not implement code. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
   PLAN_EXPLORE_SKILL: plan-explore
@@ -484,6 +484,11 @@ engine:
     - "anthropic-compat/claude-sonnet-5"
 
 model: anthropic/claude-sonnet-5
+# This route's model host (feature 015 US1): each route may run its own engine and provider, so
+# the host is the route's, merged with every other host the shared defaults allow.
+network:
+  allowed:
+    - api.anthropic.com
 max-turns: 500
 max-turn-cache-misses: 4000
 max-ai-credits: 8000

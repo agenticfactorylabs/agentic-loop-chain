@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-docs-audit.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-docs-audit.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   REPO_RULES: "Read-only documentation audit. Report only documentation that is demonstrably out of step with the repository: links to files that are gone, paths that no longer exist, commands, settings and behaviour the code no longer has. Do not modify files, commit, push, or run write operations. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
   PLAN_STORY_SKILL: plan-story
@@ -70,6 +70,11 @@ engine:
     ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
 model: anthropic/claude-sonnet-5
+# This route's model host (feature 015 US1): each route may run its own engine and provider, so
+# the host is the route's, merged with every other host the shared defaults allow.
+network:
+  allowed:
+    - api.anthropic.com
 
 max-turns: 200
 max-turn-cache-misses: 3000
@@ -83,6 +88,10 @@ steps:
     uses: ./.github/actions/audit/collect-doc-drift
     with:
       output-path: /tmp/gh-aw/agent/doc-drift.json
+  # The code-graph tool for the audit routes (feature 015 FR-016): installed and indexed here
+  # only when audit.codeGraph is codegraph and codegraph.enabled does not already install it on
+  # every agent job. Pinned, with its telemetry and update check off: nothing about the
+  # repository's code leaves the runner (contracts/toolchain.json codegraph.privacy).
   - name: List what is already tracked
     uses: ./.github/actions/forge/list-open-issues
     with:
@@ -140,6 +149,17 @@ jobs:
             ${{ env.DOCS_AUDIT_LABEL }}
             documentation
             ${{ steps.size.outputs.oversize == 'true' && env.REVIEW_LABEL || env.REFINE_LABEL }}
+      # The commit this audit read (feature 015 FR-037), so the next scheduled one can skip when
+      # nothing has changed. A failed stamp costs one extra audit, never this report.
+      - name: Stamp the report with the commit it read
+        if: needs.safe_outputs.outputs.created_issue_number != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ needs.safe_outputs.outputs.created_issue_number }}
+          SHA: ${{ github.sha }}
+        run: bash ./.github/actions/audit/mark-audited/mark-audited.sh
       - name: Record the outcome
         if: always()
         uses: ./.github/actions/outcome/record-outcome
@@ -209,6 +229,10 @@ timeout-minutes: 30
    `.agents/commands/<name>.md`. Where your tools have no skill or command by the name this
    prompt gives, read that file and follow it; it is the same instruction. Do not stop or search
    for it elsewhere.
+
+   Where a `codegraph` tool is available, you may query symbols, callers and the impact of a
+   change to check what a document says against the code. It is optional: its absence is not a
+   problem, and a finding needs the document's line and the code, not the tool.
 
 4. Read `/tmp/gh-aw/agent/open-issues.json`, which lists every open issue with its title and
    labels. Drop any finding already tracked there.

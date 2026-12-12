@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/check-test-integrity/action.yml. Profile digest: de82a940d1dc. Update with software-factory update --force; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/check-test-integrity/action.yml. Profile digest: 2939925047d0. Update with software-factory update --force; consumer edits may be overwritten.
 name: Check test integrity
 description: >
   List the ways a change weakens the repository's tests (a test file deleted or renamed away,

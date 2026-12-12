@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 # Exercise the router's real classifier. This sources classify-route.sh rather than
 # restating it, so a change to the route table cannot pass here by being copied twice.
 #
@@ -42,6 +42,18 @@ FAIL=0
 # A partial install projects its route selection here and into the two route loops and the
 # exclusion check below. The package marks each place with a route-matrix comment line, which
 # every install removes (007 T220).
+# Projected route selection.
+# Written by @agenticfactorylabs/loop at install time. The candidate
+# lists come from this file, so a route the catalogue does not name yet stays
+# asserted; the selection below is the only part an install changes.
+# shellcheck disable=SC2034 # read back by the next install's projection
+ROUTE_CANDIDATES="refine implement triage apply-review merge-gate audit docs-audit loop-audit"
+# shellcheck disable=SC2034 # read back by the next install's projection
+HUMAN_ROUTE_CANDIDATES="refine implement apply-review"
+UNCONDITIONAL_ROUTES="bot-approve audit-close cleanup-artifacts belt validate doctor release ci-break base-churn"
+SELECTED_ROUTES="refine implement triage apply-review merge-gate audit docs-audit"
+SELECTED_HUMAN_ROUTES="refine implement apply-review"
+EXCLUDED_ROUTES="loop-audit"
 
 # Classify one event and read a single field out of the result.
 route_field() {
@@ -509,7 +521,7 @@ mapfile -t ROUTER_CRONS < <(
 # constant with no schedule in front of it says a route runs on a clock that was never
 # started. The second is checked below; this is the first.
 if [ "${#ROUTER_CRONS[@]}" -eq 0 ]; then
-  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON; do
+  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
     if declare -p "$name" >/dev/null 2>&1 && [ -n "${!name}" ]; then
       SCHEDULE_OK=0
       echo "FAIL: the router runs on no schedule at all, but the classifier still carries ${name}='${!name}'; one of the two files was written from a different profile" >&2
@@ -517,11 +529,25 @@ if [ "${#ROUTER_CRONS[@]}" -eq 0 ]; then
   done
 fi
 
+# A quiet repository's slower rates (feature 015 US6): the classifier maps each to its clock's
+# constant on one line, `[ "${SCHEDULE:-}" != "<rate>" ] || SCHEDULE="${<CLOCK>_CRON:-}"`, so a rate
+# is answered by the constant it maps to. There are none unless the profile turns dormancy on.
+declare -A RATE_OF=()
+while IFS=$'\t' read -r rate clock; do
+  [ -n "$rate" ] && RATE_OF["$rate"]="$clock"
+done < <(tr -d '\r' <"${HERE}/../../router/classify-route/classify-route.sh" |
+  sed -n 's/^ *\[ "\${SCHEDULE:-}" != "\([^"]*\)" \] || SCHEDULE="\${\([A-Z_]*_CRON\):-}".*/\1\t\2/p')
+
 for cron in "${ROUTER_CRONS[@]}"; do
   # The classifier is already sourced, so its constants are this shell's. A cron the router
-  # fires must be one of them, and must reach a route.
+  # fires must be one of them, or a rate mapped to one, and must reach a route.
   answered=""
-  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON; do
+  mapped="${RATE_OF[$cron]:-}"
+  if [ -n "$mapped" ] && declare -p "$mapped" >/dev/null 2>&1 && [ -n "${!mapped}" ]; then
+    answered="${mapped}, as a slower rate"
+  fi
+  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
+    [ -z "$answered" ] || break
     declare -p "$name" >/dev/null 2>&1 || continue
     [ "${!name}" = "$cron" ] || continue
     answered="$name"
@@ -541,7 +567,7 @@ done
 
 # And the other way: a constant the classifier answers to that no schedule fires is a route
 # that can only be reached by hand, which is not what a cron constant says it is.
-for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON; do
+for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
   declare -p "$name" >/dev/null 2>&1 || continue
   value="${!name}"
   [ -n "$value" ] || continue
@@ -1380,7 +1406,7 @@ fi
 # label must pass the authorize gate, or anyone able to comment can start a model run that
 # writes code. Asserted here because removing the gate would otherwise be a silent, one-line
 # change that nothing fails on.
-for route in refine implement apply-review; do
+for route in $SELECTED_HUMAN_ROUTES; do
   if grep -qE "route == '${route}'.*needs\.authorize\.outputs\.trusted == 'true'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
   else
@@ -1404,8 +1430,7 @@ if [ -f "${GITHUB_DIR}/workflows/agent-triage.md" ]; then
   fi
 fi
 
-for route in refine implement triage apply-review merge-gate audit bot-approve \
-  audit-close cleanup-artifacts belt validate doctor release ci-break base-churn docs-audit; do
+for route in $SELECTED_ROUTES $UNCONDITIONAL_ROUTES; do
   if grep -q "route == '${route}'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
   else
@@ -1433,7 +1458,7 @@ done < <(sed -n '/^      operation:/,/^      issue-number:/p' "$ROUTER_YML" |
 #
 # A worker the repository did not select is skipped rather than failed -- which capabilities
 # are installed is a different question, asked elsewhere.
-readonly ROUTE_MODELS="agent-implement.md=anthropic/claude-sonnet-5 agent-refine.md=anthropic/claude-sonnet-5 agent-triage.md=anthropic/claude-sonnet-5 agent-apply-review.md=anthropic/claude-sonnet-5 agent-merge-gate.md=anthropic/claude-sonnet-5 agent-audit.md=anthropic/claude-sonnet-5 agent-docs-audit.md=anthropic/claude-sonnet-5 agent-release.md=anthropic/claude-sonnet-5"
+readonly ROUTE_MODELS="agent-implement.md=anthropic/claude-sonnet-5 agent-refine.md=anthropic/claude-sonnet-5 agent-triage.md=anthropic/claude-sonnet-5 agent-apply-review.md=anthropic/claude-sonnet-5 agent-merge-gate.md=anthropic/claude-sonnet-5 agent-audit.md=anthropic/claude-sonnet-5 agent-docs-audit.md=anthropic/claude-sonnet-5 agent-loop-audit.md=anthropic/claude-sonnet-5 agent-release.md=anthropic/claude-sonnet-5"
 
 for pair in $ROUTE_MODELS; do
   worker="${GITHUB_DIR}/workflows/${pair%%=*}"
@@ -1487,6 +1512,33 @@ for variable in $FOREIGN_CREDENTIAL_VARS; do
     FAIL=$((FAIL + 1))
     echo "FAIL: this repository runs '${ENGINE_ID}', which never reads ${variable}, but it is named in:${offenders}" >&2
   fi
+done
+
+# ── Each caller passes its own worker's credential ─────────────────────────
+# A route may run its own engine and secret (feature 015 US1), so each `call-<route>` job passes the
+# credential variables its worker's engine reads and no other model credential: a variable the
+# callee does not declare is rejected by GitHub before a job is created, and a missing one leaves the
+# worker with no key. The pairs are `route=VAR,VAR`, from the profile's projected constants.
+readonly ROUTE_CREDENTIALS="implement=ANTHROPIC_API_KEY refine=ANTHROPIC_API_KEY triage=ANTHROPIC_API_KEY apply-review=ANTHROPIC_API_KEY merge-gate=ANTHROPIC_API_KEY audit=ANTHROPIC_API_KEY docs-audit=ANTHROPIC_API_KEY loop-audit=ANTHROPIC_API_KEY release=ANTHROPIC_API_KEY"
+readonly CREDENTIAL_VARIABLE_NAMES="ANTHROPIC_API_KEY CODEX_API_KEY COPILOT_GITHUB_TOKEN GEMINI_API_KEY OPENAI_API_KEY"
+
+caller_credentials() {
+  # The model credential variables one caller job's `secrets:` names, sorted and comma-joined.
+  awk -v job="  call-$1:" '
+    $0 == job { inside = 1; next }
+    inside && /^  [a-z]/ { inside = 0 }
+    inside && /^ +[A-Z_]+: \$\{\{ secrets\./ { sub(/^ +/, ""); sub(/:.*/, ""); print }
+  ' "$ROUTER_YML" | while read -r variable; do
+    case " $CREDENTIAL_VARIABLE_NAMES " in *" $variable "*) printf '%s\n' "$variable" ;; esac
+  done | sort -u | paste -sd, -
+}
+
+for pair in $ROUTE_CREDENTIALS; do
+  route="${pair%%=*}"
+  grep_q -F "  call-${route}:" "$ROUTER_YML" || continue
+  [ -f "${GITHUB_DIR}/workflows/agent-${route}.md" ] || continue
+  expected="$(printf '%s\n' "${pair#*=}" | tr ',' '\n' | sort -u | paste -sd, -)"
+  assert "call-${route} passes exactly its worker's model credential" "$expected" "$(caller_credentials "$route")"
 done
 
 # A snapshot promotion folds the target stage's changelog into its head under `merge`, or every
@@ -1825,6 +1877,50 @@ elif grep -qE 'start-docs-audit|operation\]=docs-audit' "$ROUTER_YML"; then
 else
   PASS=$((PASS + 1))
 fi
+
+# Feature 015 FR-019 to FR-023. The loop-health audit: a dispatch routes to it, the belt's start
+# says triggered, its caller is wired like every worker's, its worker reads the collector's facts
+# first and is read-only with no comment output of its own, and the belt starts it only when
+# loopAudit.enabled installs the starter.
+assert_route "a loop-audit dispatch routes to loop-audit" loop-audit \
+  EVENT=workflow_dispatch OPERATION=loop-audit
+assert "the belt's loop-audit dispatch reports a triggered start" triggered \
+  "$(route_field trigger-kind EVENT=workflow_dispatch OPERATION=loop-audit INPUT_TRIGGER_KIND=triggered)"
+LOOP_AUDIT_MD="${GITHUB_DIR}/workflows/agent-loop-audit.md"
+LOOP_CALL="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  call-loop-audit:/,/^  [a-z]/p')"
+LOOP_BELT="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  dispatch-loop-audit:/,/^  [a-z]/p')"
+if [ ! -f "$LOOP_AUDIT_MD" ] || {
+  grep -qF "uses: ./.github/workflows/agent-loop-audit.lock.yml" <<<"$LOOP_CALL" &&
+    grep -qF "permissions: write-all" <<<"$LOOP_CALL" &&
+    grep -qF "group: loop-audit" <<<"$LOOP_CALL" &&
+    grep -qF "uses: ./.github/actions/audit/collect-loop-health" "$LOOP_AUDIT_MD" &&
+    tr -d '\r' <"$LOOP_AUDIT_MD" | grep_q -E '^permissions: read-all$' &&
+    ! tr -d '\r' <"$LOOP_AUDIT_MD" | grep_q -E '^  (add-comment|add-labels|remove-labels|update-issue|close-issue|create-pull-request):' &&
+    grep -qF "run: bash ./.github/actions/audit/conclude-loop-audit/conclude-loop-audit.sh" "$LOOP_AUDIT_MD" &&
+    [ -f "${HERE}/../../audit/collect-loop-health/collect.sh" ] &&
+    [ -f "${HERE}/../../audit/conclude-loop-audit/conclude-loop-audit.sh" ]
+}; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1))
+  echo "FAIL: the loop-audit caller is not wired (write-all, its concurrency group), or its worker does not read the collector first, is not read-only, or has no conclusion that files each fingerprint once (015 FR-019, FR-023)" >&2
+fi
+if [ -n "$LOOP_BELT" ]; then
+  if grep -qF "if: needs.classify.outputs.route == 'belt'" <<<"$LOOP_BELT" &&
+    grep -qF "uses: ./.github/actions/audit/collect-loop-health" <<<"$LOOP_BELT" &&
+    grep -qF "run: bash ./.github/actions/audit/start-loop-audit/start-loop-audit.sh" <<<"$LOOP_BELT" &&
+    [ -f "${HERE}/../../audit/start-loop-audit/start-loop-audit.sh" ] && [ -f "$LOOP_AUDIT_MD" ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: the belt's loop-audit starter is not on the belt, does not collect first, or its worker is missing (015 FR-020)" >&2
+  fi
+elif grep -qE 'start-loop-audit|operation\]=loop-audit' "$ROUTER_YML"; then
+  FAIL=$((FAIL + 1))
+  echo "FAIL: loopAudit.enabled is off, yet something in the router still starts the loop-health audit (015 FR-020)" >&2
+else
+  PASS=$((PASS + 1))
+fi
 # A run whose setup failed is parked for a retry, label kept, and the sweep has its waits and
 # its slow lane (009 FR-010, FR-011).
 if grep -qF 'SLOW_RETRY_DAYS=' "$ROUTER_YML" && grep -qF 'CONFIG_RETRY_HOURS=' "$ROUTER_YML" &&
@@ -1954,7 +2050,9 @@ done
 # The agent-level input (feature 014 T027): the instructions file is installed with the document
 # instruction in it, and this engine's own mechanism carries it in every compiled worker. Checked
 # where the file is installed; the payload carries its template instead.
-readonly INSTRUCTIONS_MECHANISM="config-prompt"
+# Each worker's engine is its route's (feature 015 US1), so the mechanism is checked per worker:
+# `agent-x.md=mechanism` pairs, from the profile's projected constants.
+readonly INSTRUCTIONS_MECHANISMS="agent-implement.md=config-prompt agent-refine.md=config-prompt agent-triage.md=config-prompt agent-apply-review.md=config-prompt agent-merge-gate.md=config-prompt agent-audit.md=config-prompt agent-docs-audit.md=config-prompt agent-loop-audit.md=config-prompt agent-release.md=config-prompt"
 INSTRUCTIONS_FILE="${GITHUB_DIR}/agent-instructions/factory.instructions.md"
 if [ -f "$INSTRUCTIONS_FILE" ]; then
   if grep_q -F 'Before any non-trivial change, read:' "$INSTRUCTIONS_FILE"; then
@@ -1963,29 +2061,28 @@ if [ -f "$INSTRUCTIONS_FILE" ]; then
     FAIL=$((FAIL + 1))
     echo "FAIL: .github/agent-instructions/factory.instructions.md does not name the documents to read (014 FR-009)" >&2
   fi
-  case "$INSTRUCTIONS_MECHANISM" in
-    config-prompt) INSTRUCTIONS_NEEDLE='Before any non-trivial change, read:' ;;
-    append-args) INSTRUCTIONS_NEEDLE='--append-system-prompt' ;;
-    instructions-dir-env) INSTRUCTIONS_NEEDLE='COPILOT_CUSTOM_INSTRUCTIONS_DIRS' ;;
-    codex-home-agents) INSTRUCTIONS_NEEDLE='/AGENTS.md"' ;;
-    gemini-home-context) INSTRUCTIONS_NEEDLE='.gemini/GEMINI.md"' ;;
-    *) INSTRUCTIONS_NEEDLE='' ;;
-  esac
-  if [ "$INSTRUCTIONS_MECHANISM" = "config-prompt" ]; then
-    INSTRUCTIONS_TARGETS=("${GITHUB_DIR}/../opencode.ci.json")
-  else
-    INSTRUCTIONS_TARGETS=("${GITHUB_DIR}"/workflows/agent-*.lock.yml)
-  fi
   INSTRUCTIONS_MISSING=""
-  for target in "${INSTRUCTIONS_TARGETS[@]}"; do
+  INSTRUCTIONS_UNKNOWN=""
+  for pair in $INSTRUCTIONS_MECHANISMS; do
+    worker="${pair%%=*}"
+    mechanism="${pair#*=}"
+    case "$mechanism" in
+      config-prompt) needle='Before any non-trivial change, read:'; target="${GITHUB_DIR}/../opencode.ci.json" ;;
+      append-args) needle='--append-system-prompt'; target="${GITHUB_DIR}/workflows/${worker%.md}.lock.yml" ;;
+      instructions-dir-env) needle='COPILOT_CUSTOM_INSTRUCTIONS_DIRS'; target="${GITHUB_DIR}/workflows/${worker%.md}.lock.yml" ;;
+      codex-home-agents) needle='/AGENTS.md"'; target="${GITHUB_DIR}/workflows/${worker%.md}.lock.yml" ;;
+      gemini-home-context) needle='.gemini/GEMINI.md"'; target="${GITHUB_DIR}/workflows/${worker%.md}.lock.yml" ;;
+      *) INSTRUCTIONS_UNKNOWN="${INSTRUCTIONS_UNKNOWN} ${worker}"; continue ;;
+    esac
+    [ -f "${GITHUB_DIR}/workflows/${worker}" ] || continue
     [ -f "$target" ] || continue
-    grep_q -F -e "$INSTRUCTIONS_NEEDLE" "$target" || INSTRUCTIONS_MISSING="${INSTRUCTIONS_MISSING} ${target##*/}"
+    grep_q -F -e "$needle" "$target" || INSTRUCTIONS_MISSING="${INSTRUCTIONS_MISSING} ${worker} (${mechanism})"
   done
-  if [ -n "$INSTRUCTIONS_NEEDLE" ] && [ -z "$INSTRUCTIONS_MISSING" ]; then
+  if [ -z "$INSTRUCTIONS_UNKNOWN" ] && [ -z "$INSTRUCTIONS_MISSING" ]; then
     PASS=$((PASS + 1))
   else
     FAIL=$((FAIL + 1))
-    echo "FAIL: this engine's instruction mechanism (${INSTRUCTIONS_MECHANISM}) is missing from:${INSTRUCTIONS_MISSING:- an unknown mechanism} (014 FR-010)" >&2
+    echo "FAIL: an engine's instruction mechanism is missing for:${INSTRUCTIONS_MISSING}${INSTRUCTIONS_UNKNOWN:+ (unknown mechanism:${INSTRUCTIONS_UNKNOWN})} (014 FR-010)" >&2
   fi
 fi
 
@@ -2042,6 +2139,42 @@ if [ -f "${GITHUB_DIR}/workflows/agent-triage.md" ]; then
     echo "FAIL: triage can take or close an issue already claimed for work, or the authorize job asks organisation membership (007 T226)" >&2
   fi
 fi
+
+# Feature 015 FR-009, FR-011 (T020, T021). With a weekly budget, the belt counts the week's spend
+# and the classify job holds a spent route before any call job starts, recording budget-spent in
+# place of its routing line; without one, neither is installed and the router is as it was.
+BUDGET_OK=1
+CLASSIFY_BLOCK="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  classify:$/,/^  [a-z][a-z0-9-]*:$/p')"
+if grep_q -F 'check-budget/check-budget.sh' <<<"$CLASSIFY_BLOCK"; then
+  for script in router/check-budget/check-budget.sh belt/spend-tally/tally.sh belt/spend-tally/price-run.sh; do
+    [ -f "${HERE}/../../${script}" ] || { BUDGET_OK=0; echo "FAIL: ${script} is not installed beside the budget check (015 FR-011)" >&2; }
+  done
+  grep_q -F "route: \${{ steps.budget.outputs.spent == 'true' && 'none' || steps.route.outputs.route }}" <<<"$CLASSIFY_BLOCK" ||
+    { BUDGET_OK=0; echo "FAIL: a spent route is not turned to none before the call jobs (015 FR-011)" >&2; }
+  if ! { grep_q -F "if: always() && steps.budget.outputs.spent != 'true'" <<<"$CLASSIFY_BLOCK" && grep_q -F 'reason: budget-spent' <<<"$CLASSIFY_BLOCK"; }; then
+    BUDGET_OK=0; echo "FAIL: a held route does not record budget-spent in place of its routing line (015 FR-011)" >&2
+  fi
+  [ "$(grep -c 'run: bash ./.github/actions/belt/spend-tally/tally.sh' <<<"$BELT_BLOCK")" -eq 1 ] ||
+    { BUDGET_OK=0; echo "FAIL: the budget check is installed but the belt does not count the week's spend once (015 FR-009)" >&2; }
+else
+  if tr -d '\r' <"$ROUTER_YML" | grep_q -F 'spend-tally/tally.sh'; then
+    BUDGET_OK=0; echo "FAIL: the belt counts spend with no budget check to read it (015 FR-009)" >&2
+  fi
+  grep_q -F 'route: ${{ steps.route.outputs.route }}' <<<"$CLASSIFY_BLOCK" ||
+    { BUDGET_OK=0; echo "FAIL: with no weekly budget the classify job's route is not the classifier's own (015 FR-011)" >&2; }
+fi
+if [ "$BUDGET_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+# A route this repository did not select must be gone from the router, not
+# merely unasserted: leaving it would let an unselected worker be called.
+for route in $EXCLUDED_ROUTES; do
+  if grep -q "route == '${route}'" "$ROUTER_YML"; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: excluded route '${route}' is still in work-router.yml" >&2
+  else
+    PASS=$((PASS + 1))
+  fi
+done
 
 echo
 if [ "$FAIL" -eq 0 ]; then
