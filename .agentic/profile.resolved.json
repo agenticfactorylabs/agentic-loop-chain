@@ -2,7 +2,7 @@
   "schema": 1,
   "package": "@agenticfactorylabs/loop",
   "version": "0.5.1",
-  "digest": "de82a940d1dcbb7ab47d5f5d21b9fad5b38889d34c1086699450797368b6da20",
+  "digest": "2939925047d0d863ff1a93966234edab0f931f9726f59bda07a5cedf4eafa4a5",
   "profileSha256": "081d0fb5efad54eb4f84e9fbb058ec93d1108aefeb13088d5f7c496eea2d7d95",
   "values": {
     "audit.cronSlot": 3,
@@ -30,6 +30,7 @@
     "branching.soak.main": "5m",
     "branching.soak.test": "5m",
     "branching.strategy": "branch-chain",
+    "budgets.allowOnCoreRoutes": false,
     "capabilities.plan-archive.command": "plan-archive",
     "capabilities.plan-archive.skill": "plan-archive",
     "capabilities.plan-explore.command": "plan-explore",
@@ -61,6 +62,7 @@
     "crons.auditClose": "off",
     "crons.belt": "23 * * * *",
     "crons.cleanupArtifacts": "off",
+    "crons.loopAudit": "37 2 * * 1",
     "crons.promote": "*/30 * * * *",
     "crons.syncStages": "off",
     "dependencies.autoMerge": "off",
@@ -105,6 +107,8 @@
     "labels.hold": "hold",
     "labels.hotfix": "hotfix",
     "labels.implement": "implement",
+    "labels.loopDefect": "loop-defect",
+    "labels.loopHealth": "loop-health",
     "labels.mergeGate": "merge-gate",
     "labels.mergedStage": "merged-{stage}",
     "labels.prPending": "pr-pending",
@@ -141,6 +145,13 @@
     "llm.model": "claude-sonnet-5",
     "llm.provider": "anthropic-compat",
     "llm.secret": "ANTHROPIC_API_KEY",
+    "loopAudit.cooldownHours": 6,
+    "loopAudit.enabled": false,
+    "loopAudit.maxOpenReports": 2,
+    "loopAudit.maxRuns": 30,
+    "loopAudit.recurAt": 3,
+    "loopAudit.trendThreshold": 5,
+    "loopAudit.windowHours": 24,
     "memory.enabled": false,
     "name": "loop-chain",
     "release.defaultBump": "minor",
@@ -181,7 +192,55 @@
         ],
         "team": "agentic-team"
       }
-    ]
+    ],
+    "prices": {
+      "models": {
+        "claude-opus-5": [
+          {
+            "from": "2026-12-11",
+            "currency": "USD",
+            "input": 5,
+            "output": 25,
+            "cacheRead": 0.5,
+            "cacheWrite": 6.25,
+            "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"
+          }
+        ],
+        "claude-opus-5-5": [
+          {
+            "from": "2026-12-11",
+            "currency": "USD",
+            "input": 4,
+            "output": 20,
+            "cacheRead": 0.2,
+            "cacheWrite": 5,
+            "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"
+          }
+        ],
+        "claude-sonnet-5": [
+          {
+            "from": "2026-12-11",
+            "currency": "USD",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.2,
+            "cacheWrite": 2.5,
+            "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"
+          }
+        ],
+        "claude-sonnet-5-5": [
+          {
+            "from": "2026-12-11",
+            "currency": "USD",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "source": "https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"
+          }
+        ]
+      }
+    }
   },
   "source": {
     "audit.cronSlot": "repo",
@@ -203,6 +262,7 @@
     "branching.soak.main": "repo",
     "branching.soak.test": "repo",
     "branching.strategy": "repo",
+    "budgets.allowOnCoreRoutes": "engine",
     "capabilities.plan-archive.command": "engine",
     "capabilities.plan-archive.skill": "engine",
     "capabilities.plan-explore.command": "engine",
@@ -232,6 +292,7 @@
     "crons.auditClose": "repo",
     "crons.belt": "repo",
     "crons.cleanupArtifacts": "repo",
+    "crons.loopAudit": "engine",
     "crons.promote": "engine",
     "crons.syncStages": "repo",
     "dependencies.autoMerge": "engine",
@@ -264,6 +325,8 @@
     "labels.hold": "engine",
     "labels.hotfix": "engine",
     "labels.implement": "engine",
+    "labels.loopDefect": "engine",
+    "labels.loopHealth": "engine",
     "labels.mergeGate": "engine",
     "labels.mergedStage": "engine",
     "labels.prPending": "engine",
@@ -300,6 +363,13 @@
     "llm.model": "repo",
     "llm.provider": "repo",
     "llm.secret": "repo",
+    "loopAudit.cooldownHours": "engine",
+    "loopAudit.enabled": "engine",
+    "loopAudit.maxOpenReports": "engine",
+    "loopAudit.maxRuns": "engine",
+    "loopAudit.recurAt": "engine",
+    "loopAudit.trendThreshold": "engine",
+    "loopAudit.windowHours": "engine",
     "memory.enabled": "repo",
     "name": "repo",
     "release.defaultBump": "engine",
@@ -312,7 +382,8 @@
     "tracker.kind": "engine",
     "version": "repo",
     "projects": "repo",
-    "protection.reviewers": "repo"
+    "protection.reviewers": "repo",
+    "prices": "engine"
   },
   "packs": [
     {

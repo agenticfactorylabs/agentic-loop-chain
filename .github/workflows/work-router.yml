@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/work-router.yml. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/work-router.yml. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 name: "All Work Router"
 
 # Owns every repository automation trigger. Classifies each event into exactly one route,
@@ -421,8 +421,12 @@ jobs:
       pull-requests: read
       # The implement lane is chosen from the router's active runs (choose-implement-lane, I-71).
       actions: read
+      # The last code audit report's commit (feature 015 FR-037), and the week's spend tally
+      # (feature 015 FR-011).
+      issues: read
     outputs:
       route: ${{ steps.route.outputs.route }}
+      audit-changed: ${{ steps.audit-changed.outputs.changed }}
       issue-number: ${{ steps.route.outputs.issue-number }}
       pr-number: ${{ steps.route.outputs.pr-number }}
       linked-issue: ${{ steps.route.outputs.linked-issue }}
@@ -468,6 +472,16 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: bash ./.github/actions/router/choose-implement-lane/choose-implement-lane.sh
+      - name: Check the code has moved since the last audit
+        # Feature 015 FR-037: a scheduled code audit of the commit the last report read would find
+        # what it found, so it does not run and records nothing-changed. A dispatched one always runs.
+        id: audit-changed
+        if: steps.route.outputs.route == 'audit' && steps.route.outputs.trigger-kind == 'scheduled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bash ./.github/actions/audit/audit-changed/audit-changed.sh
       # The route is annotated on every run, including the many that choose none: an event
       # that went nowhere and an event nothing was listening for look identical otherwise.
       - name: Record the outcome
@@ -745,7 +759,7 @@ jobs:
 
   call-audit:
     needs: classify
-    if: needs.classify.outputs.route == 'audit'
+    if: needs.classify.outputs.route == 'audit' && needs.classify.outputs.audit-changed != 'false'
     uses: ./.github/workflows/agent-audit.lock.yml
     concurrency:
       group: audit
@@ -1488,7 +1502,7 @@ jobs:
           outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.start.outcome == 'success' && steps.start.outputs.outcome || 'failed' }}
           reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.start.outcome == 'success' && steps.start.outputs.reason || 'dispatch-refused' }}
           route: docs-audit
-          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.start.outputs.reason == 'dispatched' && 'Started the documentation audit; no report or audit within docsAudit.everyDays.' || steps.start.outputs.reason == 'docs-audit-not-due' && 'The documentation audit is not due yet.' || 'Could not start the documentation audit; the next belt will try again.' }}"
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.start.outputs.reason == 'dispatched' && 'Started the documentation audit; no report or audit within docsAudit.everyDays.' || steps.start.outputs.reason == 'docs-audit-not-due' && 'The documentation audit is not due yet.' || steps.start.outputs.reason == 'budget-spent' && 'The documentation audit is due and its weekly budget is spent; it resumes next week.' || 'Could not start the documentation audit; the next belt will try again.' }}"
 
   # Named `promote`, not `call-promote`: that prefix belongs to jobs that call a worker with
   # an agent inside it, and the metrics collector matches on it. This job runs no model at

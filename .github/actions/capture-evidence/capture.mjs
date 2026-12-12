@@ -1,4 +1,4 @@
-// Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/capture-evidence/capture.mjs. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+// Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/capture-evidence/capture.mjs. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 //
 // Replays a change's verification plan in a headless browser and keeps one screenshot per
 // waypoint (feature 009 FR-027). No model and no secret: the plan is the agent kit's
