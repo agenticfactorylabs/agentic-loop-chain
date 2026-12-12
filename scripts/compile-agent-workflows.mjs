@@ -1,4 +1,4 @@
-// Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/scripts/compile-agent-workflows.mjs. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+// Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/scripts/compile-agent-workflows.mjs. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

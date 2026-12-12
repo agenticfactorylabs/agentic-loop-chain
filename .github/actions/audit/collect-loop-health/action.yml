@@ -1,0 +1,97 @@
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/audit/collect-loop-health/action.yml. Profile digest: 2939925047d0. Update with software-factory update --force; consumer edits may be overwritten.
+name: Collect the loop's health
+description: |
+  Reads the loop's own recent history from the forge (router runs, their jobs and outcome lines,
+  the work waiting on labels, stage CI, queued and running runs), groups every problem into a
+  fingerprint and says whether the loop-health audit's agent should start (feature 015 FR-019,
+  FR-020, FR-027). Deterministic; no model. Writes the facts to the agent's folder.
+inputs:
+  github-token:
+    description: A token that reads the repository's issues, pull requests and Actions runs.
+    required: true
+  bot-login:
+    description: The App's login.
+    required: true
+  window-hours:
+    description: How far back the history is read.
+    required: false
+    default: "24"
+  max-runs:
+    description: The most runs read closely (jobs, outcome lines, a failed job's log).
+    required: false
+    default: "30"
+  recur-at:
+    description: The count at which a known fingerprint starts the audit again.
+    required: false
+    default: "3"
+  review-label:
+    description: The label that hands work to a person.
+    required: true
+  work-labels:
+    description: The labels that make an issue runnable work, space-separated.
+    required: true
+  working-label:
+    description: The label a run holds while it works on an issue.
+    required: true
+  merged-stage-label:
+    description: The merged-stage label pattern, with {stage}.
+    required: false
+    default: "merged-{stage}"
+  stage-branches:
+    description: The stage branches, space- or comma-separated; empty for a trunk repository.
+    required: false
+    default: ""
+  health-label:
+    description: The loop-health report label.
+    required: true
+  state-file:
+    description: The state issue's body, as lib/loop-state/read-state.sh wrote it; empty when there is none.
+    required: false
+    default: ""
+  exclude-reports:
+    description: Report numbers whose findings do not count as known, space-separated (the audit's own, read again at its conclusion).
+    required: false
+    default: ""
+  output-path:
+    description: Where the JSON facts are written.
+    required: false
+    default: /tmp/gh-aw/agent/loop-health.json
+outputs:
+  complete:
+    description: Whether every read succeeded.
+    value: ${{ steps.collect.outputs.complete }}
+  start:
+    description: Whether the facts warrant the audit's agent.
+    value: ${{ steps.collect.outputs.start }}
+  why:
+    description: The conditions that hold, when start is true.
+    value: ${{ steps.collect.outputs.why }}
+  fingerprints:
+    description: How many fingerprints the window holds.
+    value: ${{ steps.collect.outputs.fingerprints }}
+  seen-file:
+    description: The loop-health-seen block's values, one per line, for the state issue.
+    value: ${{ steps.collect.outputs.seen-file }}
+runs:
+  using: composite
+  steps:
+    - name: Read the loop's history
+      id: collect
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        BOT_LOGIN: ${{ inputs.bot-login }}
+        WINDOW_HOURS: ${{ inputs.window-hours }}
+        MAX_RUNS: ${{ inputs.max-runs }}
+        RECUR_AT: ${{ inputs.recur-at }}
+        REVIEW_LABEL: ${{ inputs.review-label }}
+        WORK_LABELS: ${{ inputs.work-labels }}
+        WORKING_LABEL: ${{ inputs.working-label }}
+        MERGED_STAGE_LABEL: ${{ inputs.merged-stage-label }}
+        STAGE_BRANCHES: ${{ inputs.stage-branches }}
+        HEALTH_LABEL: ${{ inputs.health-label }}
+        STATE_FILE: ${{ inputs.state-file }}
+        EXCLUDE_REPORTS: ${{ inputs.exclude-reports }}
+        OUTPUT: ${{ inputs.output-path }}
+      run: bash "${GITHUB_ACTION_PATH}/collect.sh"

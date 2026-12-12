@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/gate-dispatch/gate-dispatch.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/gate-dispatch/gate-dispatch.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 # shellcheck shell=bash
 #
 # What the router's two merge-gate sweeps share (feature 007 WF-13, FR-036). The conflict
