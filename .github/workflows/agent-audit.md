@@ -1,11 +1,27 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-audit.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-audit.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   REPO_RULES: "Read-only repository audit. Report only reproducible, actionable defects with evidence. Look for: architectural layer violations, missing tests, security gaps, performance issues, and documentation drift. Do not modify files, commit, push, or run write operations. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
   REPO_AUDIT_SKILL: repo-audit
   REPO_AUDIT_COMMAND: repo-audit
   PLAN_STORY_SKILL: plan-story
   AUDIT_MARKER: "<!-- agent-audit -->"
+  # The architecture scan (feature 015 FR-014): its facts file, and its inputs, projected at
+  # install from the stack packs (what a source file is, how an import reads) and the profile's
+  # audit.architecture (layers, module depth, churn window, fact cap). Empty reads no imports and
+  # checks no layers.
+  ARCHITECTURE_PATH: /tmp/gh-aw/agent/architecture.json
+  ARCH_SOURCE_FILES: "[.](ts|tsx|mts|cts|js|jsx|mjs|cjs)$"
+  ARCH_IMPORT_STATEMENTS: "(^[[:space:]]*(import|export)[[:space:]].*[[:space:]]from[[:space:]]|^[[:space:]]*}[[:space:]]*from[[:space:]]|^[[:space:]]*import[[:space:]]+[^[:space:]{*[:alpha:]_]|(^|[^[:alnum:]_.])(require|import)[(])"
+  ARCH_IMPORT_SPECIFIERS: "(from|import|require[(]|import[(])[[:space:]]*[^[:alnum:]_./@~-]([^[:space:];,)]+)"
+  ARCH_IMPORT_RESOLVE: "relative-path"
+  ARCH_TEST_FILES: "([.](test|spec)[.][cm]?[jt]sx?$|(^|/)__tests__/)"
+  ARCH_GENERATED_FILES: ""
+  ARCH_LAYERS: ""
+  ARCH_MODULE_DEPTH: ""
+  ARCH_MODULE_ROOTS: "."
+  ARCH_CHURN_DAYS: "90"
+  ARCH_MAX_FACTS: "50"
   # The size a filed report may be, by the same measure refine's guard reads (feature 009 FR-019).
   # 0 is off, the default: the report holds five to seven findings, as it always has.
   ISSUE_MAX_BYTES: "0"
@@ -15,7 +31,10 @@ env:
   GIT_COMMITTER_NAME: "agenticfactorylabs-loop[bot]"
   GIT_COMMITTER_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
 description: |
-  Read-only repository audit. Finds 5-7 problems, scores each 1-10, files a single issue
+  Read-only repository audit. A deterministic scan (collect-architecture) writes the
+  architecture's facts before the agent starts: module edges, import cycles, layer breaches,
+  untested modules, the largest and most-changed files (feature 015 FR-014). Finds 5-7 problems,
+  scores each 1-10, files a single issue
   with all findings listed and the top 3 refined as actionable user stories. The issue is
   labelled `audit` + `bug` + `refine`, so Refine sizes it and splits a multi-defect report
   into one estimated issue per finding rather than one pull request that has to fix them all. Replaces .loops/recipes/guardrails-audit-loop.yaml.
@@ -70,6 +89,11 @@ engine:
     ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
 model: anthropic/claude-sonnet-5
+# This route's model host (feature 015 US1): each route may run its own engine and provider, so
+# the host is the route's, merged with every other host the shared defaults allow.
+network:
+  allowed:
+    - api.anthropic.com
 
 max-turns: 300
 max-turn-cache-misses: 3000
@@ -77,7 +101,32 @@ max-ai-credits: 5000
 
 permissions: read-all
 
+# The architecture scan counts changes over audit.architecture.churnDays, so the agent job's
+# checkout takes the whole history rather than gh-aw's single commit.
+checkout:
+  fetch-depth: 0
+
 steps:
+  # Rung 3. The architecture's facts, on disk before the agent starts (feature 015 FR-014).
+  - name: Collect the architecture facts
+    uses: ./.github/actions/audit/collect-architecture
+    with:
+      output-path: ${{ env.ARCHITECTURE_PATH }}
+      source-files: ${{ env.ARCH_SOURCE_FILES }}
+      import-statements: ${{ env.ARCH_IMPORT_STATEMENTS }}
+      import-specifiers: ${{ env.ARCH_IMPORT_SPECIFIERS }}
+      import-resolve: ${{ env.ARCH_IMPORT_RESOLVE }}
+      test-files: ${{ env.ARCH_TEST_FILES }}
+      generated-files: ${{ env.ARCH_GENERATED_FILES }}
+      layers: ${{ env.ARCH_LAYERS }}
+      module-depth: ${{ env.ARCH_MODULE_DEPTH }}
+      module-roots: ${{ env.ARCH_MODULE_ROOTS }}
+      churn-days: ${{ env.ARCH_CHURN_DAYS }}
+      max-facts: ${{ env.ARCH_MAX_FACTS }}
+  # The code-graph tool for the audit routes (feature 015 FR-016): installed and indexed here
+  # only when audit.codeGraph is codegraph and codegraph.enabled does not already install it on
+  # every agent job. Pinned, with its telemetry and update check off: nothing about the
+  # repository's code leaves the runner (contracts/toolchain.json codegraph.privacy).
   - name: List what is already tracked
     uses: ./.github/actions/forge/list-open-issues
     with:
@@ -127,6 +176,17 @@ jobs:
             audit
             bug
             refine
+      # The commit this audit read (feature 015 FR-037), so the next scheduled one can skip when
+      # nothing has changed. A failed stamp costs one extra audit, never this report.
+      - name: Stamp the report with the commit it read
+        if: needs.safe_outputs.outputs.created_issue_number != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ needs.safe_outputs.outputs.created_issue_number }}
+          SHA: ${{ github.sha }}
+        run: bash ./.github/actions/audit/mark-audited/mark-audited.sh
       # The same measure refine's guard reads (FR-019). An oversize report is still filed --
       # its findings are not thrown away -- and refine, which it goes to next, must split it.
       - name: Measure the filed report
@@ -177,6 +237,20 @@ timeout-minutes: 45
      concrete defects and avoid recommendations that weaken security, tests, or checks.
      Adhere to ${{ env.REPO_RULES }}.
 
+     Read `${{ env.ARCHITECTURE_PATH }}` before you look for architectural problems. A script has
+     already scanned this repository's imports and history and listed, each capped with its exact
+     `total`: `edges` between modules, import `cycles`, `breaches` of the declared layers,
+     `untested` modules, the `largest` files, the files changed most often (`churn`) and the
+     files no stack pack reads (`notScanned`). These are facts: do not re-scan imports, re-count
+     files or re-derive them. Every architectural finding you keep cites the fact it rests on by
+     its path, for example `breaches.items[0]` or `cycles.items[1]`, and you confirm it by reading
+     the files the fact names. If `complete` is false, say in the report that the architecture
+     facts are partial.
+
+   Where a `codegraph` tool is available, you may query symbols, callers and the impact of a
+   change to confirm a finding. It is optional: its absence is not a problem, and a finding
+   needs the files it names, not the tool.
+
     From the audit report, find **5 to 7 problems**. For each finding, verify it meets ALL
    of these criteria before keeping it:
    - A specific, reproducible problem in a specific file or component.
@@ -216,7 +290,8 @@ timeout-minutes: 45
    conclude job will apply them. The body MUST have two sections:
 
    **Section 1 , All findings:** A numbered list of every finding (5-7) with its score,
-   file path, and a one-line description. Order by score descending.
+   file path, the fact path for an architectural finding, and a one-line description. Order by
+   score descending.
 
    The report has a size limit: at most ${{ env.ISSUE_MAX_WORK_UNITS }} findings and
    ${{ env.ISSUE_MAX_BYTES }} bytes, where 0 means no limit. When a limit is set, keep the
@@ -241,12 +316,13 @@ timeout-minutes: 45
 ```mermaid
 flowchart TD
     auditStart("Work Router<br/>audit route<br/>(Mondays or dispatch)") --> auditBackpressure
-    auditBackpressure["Backpressure (rung 1)<br/>Fewer than 3 open reports not stale?"] -->|✓| auditTracked
+    auditBackpressure["Backpressure (rung 1)<br/>Fewer than 3 open reports not stale?"] -->|✓| auditFacts
     auditBackpressure -.->|✗| auditIdle
+    auditFacts("Architecture facts (rung 3)<br/>Edges, cycles, layer breaches, untested, churn to disk") --> auditTracked
     auditTracked("Tracked (rung 3)<br/>Open issue titles to disk") --> auditRun
     auditRun("Audit<br/>/${{ env.REPO_AUDIT_COMMAND }}, read-only") -->|✓| auditTriage
     auditRun -.->|✗| auditFail
-    auditTriage["Triage<br/>Find 5-7 problems, score 1-10, dedupe"] -->|✓| auditPropose
+    auditTriage["Triage<br/>Find 5-7 problems, cite each fact, score 1-10, dedupe"] -->|✓| auditPropose
     auditTriage -.->|nothing found| auditQuiet
     auditPropose("Propose<br/>Single issue: all findings + top 3 refined") -->|✓| auditReport
     auditPropose -.->|✗| auditFail
@@ -261,7 +337,7 @@ flowchart TD
     classDef failure fill:#fff0f0,stroke:#ef2929,stroke-width:2px,color:#8b1a2a
     classDef success fill:#e8f8ec,stroke:#18883c,stroke-width:2px,color:#145a32
     class auditStart start
-    class auditTracked,auditRun,auditPropose action
+    class auditFacts,auditTracked,auditRun,auditPropose action
     class auditBackpressure,auditTriage decision
     class auditQuiet,auditIdle idle
     class auditFail failure

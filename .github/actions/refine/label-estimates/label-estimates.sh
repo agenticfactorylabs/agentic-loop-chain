@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/refine/label-estimates/label-estimates.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/refine/label-estimates/label-estimates.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Turn the estimate refine wrote into each body into an `sp-N` label: the parent always, and
 # under a split every child too. Estimates become labels here rather than in the agent, because

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/incomplete/redispatch-implement.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/incomplete/redispatch-implement.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Send an implement that died in an outage back through the router as its next attempt.
 #

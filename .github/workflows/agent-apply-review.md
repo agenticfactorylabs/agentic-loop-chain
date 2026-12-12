@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-apply-review.md. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-apply-review.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   # Printed by the prompt as the verification block. Consumers set their own commands.
   VERIFY_COMMANDS: "pnpm install --frozen-lockfile && pnpm run build && pnpm run test"
@@ -388,6 +388,11 @@ engine:
     ANTHROPIC_BASE_URL: https://api.anthropic.com/v1
 
 model: anthropic/claude-sonnet-5
+# This route's model host (feature 015 US1): each route may run its own engine and provider, so
+# the host is the route's, merged with every other host the shared defaults allow.
+network:
+  allowed:
+    - api.anthropic.com
 
 max-turns: 300
 max-turn-cache-misses: 3000

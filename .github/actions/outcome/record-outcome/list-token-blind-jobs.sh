@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/record-outcome/list-token-blind-jobs.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/record-outcome/list-token-blind-jobs.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Every job that mints an App token and records an outcome whose reason cannot say the token was
 # refused, one `<file>:<job>` per line (FR-058, T194).
@@ -9,8 +9,8 @@
 # scheduled run failed the same way for two days (incident I-21). A job that mints a token
 # must answer `credential-refused` when that step failed, so its `reason:` names the step:
 # `steps.<id>.outcome == 'failure' && 'credential-refused'`. Only a token step that can stop the
-# job before its outcome step counts: one under `if: always()` stops nothing, and one after the
-# outcome step cannot change it. A job with no outcome step is list-silent-jobs.sh's question.
+# job before its outcome step counts: one under `if: always()` or `continue-on-error: true` stops
+# nothing (the wake's, feature 015 US6), and one after the outcome step cannot change it. A job with no outcome step is list-silent-jobs.sh's question.
 #
 # Usage: list-token-blind-jobs.sh <workflow file>...
 # Exits 2 when a file cannot be read, so "could not read" is never "nothing blind".
@@ -47,6 +47,7 @@ for file in "$@"; do
     /^ +- / { flush_step() }
     /create-github-app-token@/ { step_token = 1 }
     /^ +(- )?if: .*always\(\)/ { step_always = 1 }
+    /^ +continue-on-error: true/ { step_always = 1 }
     /^ +(- )?id: / { step_id = $0; sub(/^ +(- )?id: */, "", step_id); sub(/ *(#.*)?$/, "", step_id) }
     /^ +reason: / { reasons = reasons "\n" $0 }
     END { flush_job() }
