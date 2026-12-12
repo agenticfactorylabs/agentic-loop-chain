@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/record-outcome/record-outcome.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/record-outcome/record-outcome.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # One line per job saying what happened and why (FR-058).
 #
@@ -146,6 +146,22 @@ readonly REASONS=(
   # The documentation audit is off, or a report or an audit is within docsAudit.everyDays, so
   # the belt started none (feature 009 FR-028).
   docs-audit-not-due
+  # Feature 015 (contracts/outcome-reasons.md). The route's weekly budget is spent; runs resume
+  # the next ISO week. Distinct from budget-exhausted, one run out of turns or credits.
+  budget-spent
+  # The default branch's head equals the last audit report's audited-at commit.
+  nothing-changed
+  # The loop-health audit's trigger: no condition held, inside the cooldown, too many reports
+  # open, or the collector could not read all its facts.
+  loop-audit-not-warranted
+  loop-audit-cooling
+  loop-audit-backpressure
+  loop-health-incomplete
+  # The repository's activity state: woken from quiet or dormant, set quiet, set dormant (or,
+  # from the heartbeat, a dormant repository's belt not started).
+  woken
+  quiet
+  dormant
 )
 
 in_list() {

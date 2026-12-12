@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/stage-merge/carry-stage-down.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/stages/stage-merge/carry-stage-down.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # A merge into a later stage breaks ancestry with the stages below it, so the run that caused it
 # dispatches the sync-stages route rather than leaving it to the clock (FR-079, FR-086). Nothing
