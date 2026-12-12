@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/incomplete/decide-implement-retry.sh. Profile digest: de82a940d1dc. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/incomplete/decide-implement-retry.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Is a failed implement worth repeating? (FR-053, FR-113) Reads what classify-incomplete.sh
 # found. An outage is retried at once, up to the park attempt; the daily AI-credit allowance is
