@@ -2,8 +2,9 @@
 # Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/audit/conclude-loop-audit/conclude-loop-audit.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The loop-health audit's conclusion (feature 015 FR-022, FR-023, contracts/loop-health.md
-# "Reports"). The agent filed at most two reports, each finding a `### ` section carrying
-# `<!-- loop-health-fingerprint: <id> -->`. The collector has read the history again with those
+# "Reports"). The agent filed at most two reports, each finding a `### ` section naming its
+# fingerprint in a `Fingerprint: <id>` line, to which this adds the `<!-- loop-health-fingerprint:
+# <id> -->` marker gh-aw would not let the agent write (finding-id.sh). The collector has read the history again with those
 # reports left out (EXCLUDE_REPORTS), so FACTS says what was known before this run. Deterministic:
 #
 #   - a finding already in an open report is not filed twice: its section is dropped, and the
@@ -24,6 +25,8 @@
 set -euo pipefail
 # shellcheck source=SCRIPTDIR/../../lib/markers/markers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/markers/markers.sh"
+# shellcheck source=SCRIPTDIR/finding-id.sh
+source "$(dirname "${BASH_SOURCE[0]}")/finding-id.sh"
 
 : "${REPO:?REPO is required}" "${FACTS:?FACTS is required}"
 out="${GITHUB_OUTPUT:-/dev/null}"
@@ -44,13 +47,18 @@ for number in $reports; do
   # Each section with the decision on it: keep, drop for a known-open report, drop under the
   # backstop's threshold; and a regression note for a known-closed one.
   plan="$(jq -n --arg body "$body" --slurpfile facts "$FACTS" --argjson scheduled "$scheduled" \
-    --argjson threshold "$threshold" "${MARKERS_JQ}"'
+    --argjson threshold "$threshold" "${MARKERS_JQ}${FINDING_JQ}"'
     ($facts[0].fingerprints.items // [] | map({key: .id, value: .}) | from_entries) as $known
     | [$body | split("\n") | foreach .[] as $line ({n: 0, line: null};
         .n += (if ($line | startswith("### ")) then 1 else 0 end) | .line = $line; {n, line})]
     | group_by(.n)
-    | map((map(.line) | join("\n")) as $text
-        | ([$text | marker_values("loop-health-fingerprint")] | first) as $id
+    | map((map(.line) | join("\n")) as $written
+        | ($written | finding_id) as $id
+        # The marker the agent could not write, under the heading, so the report is known later.
+        | (if $id != null and ([$written | marker_values("loop-health-fingerprint")] | length) == 0
+           then ($written | split("\n")) as $lines
+             | ([$lines[0], "<!-- loop-health-fingerprint: " + $id + " -->"] + $lines[1:]) | join("\n")
+           else $written end) as $text
         | ($known[$id // ""] // null) as $fact
         | {text: $text, id: $id, count: ($fact.count // 0), seen: ($fact.seen // "new"),
            drop: (if $id == null then null

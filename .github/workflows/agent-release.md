@@ -2,6 +2,9 @@
 # Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-release.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   GIT_AUTHOR_NAME: "agenticfactorylabs-loop[bot]"
+  # The belt dispatches this worker as the App, and `on.bots:` does not apply to a called worker:
+  # without its own list gh-aw refused the App (live check T040, 12/12/2026).
+  GH_AW_ALLOWED_BOTS: "agenticfactorylabs-loop[bot],github-actions[bot]"
   GIT_AUTHOR_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
   GIT_COMMITTER_NAME: "agenticfactorylabs-loop[bot]"
   GIT_COMMITTER_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
