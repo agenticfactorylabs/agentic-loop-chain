@@ -6,7 +6,9 @@
 #
 #   model  primary_model, else aw_info.json's model unless that is `per-agent`
 #   date   the run's start (aw_info.json created_at, else RUN_STARTED_AT), as a UTC date
-#   price  the model's entry with the latest `from` on or before that date
+#   price  the model's entry with the latest `from` on or before that date; a dated snapshot
+#          (`claude-haiku-4-5-20251001`, as the provider reports an alias) takes its alias's
+#          entries when the table has none under the dated name (live check T015, 12/12/2026)
 #   cost   (input*in + output*out + cache_read*cr + cache_write*cw) / 1e6, in the entry's currency
 #
 # A run with no usage or no price has a null cost and a reason, never 0: a total that took it for
@@ -42,7 +44,9 @@ jq -nc --argjson usage "$usage" --argjson info "$info" --argjson prices "$prices
   | if $usage == null or (["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"] | all(. as $key | ($usage[$key] | number) == null)) then
       {model: $model, date: $date, cost: null, currency: null, credits: $credits, reason: "no-usage"}
     else
-      ([($prices[$model // ""] // [])[] | select(.from <= $date)] | sort_by(.from) | last) as $price
+      (($model // "") as $name
+        | ($prices[$name] // (if ($name | test("-[0-9]{8}$")) then $prices[$name | sub("-[0-9]{8}$"; "")] else null end) // [])) as $entries
+      | ([$entries[] | select(.from <= $date)] | sort_by(.from) | last) as $price
       | if $price == null or $date == "" then
           {model: $model, date: $date, cost: null, currency: null, credits: $credits, reason: "no-price"}
         else

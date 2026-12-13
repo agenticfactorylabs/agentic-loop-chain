@@ -200,12 +200,15 @@ on:
         type: string
         default: ''
       trigger-kind:
-        description: "Audit trigger: scheduled or manual"
+        # `triggered` is the belt's own start of the loop-health audit (feature 015 FR-020); without
+        # it here, the forge refused every such dispatch with a 422 (live check T040, 12/12/2026).
+        description: "Audit trigger: scheduled, manual, or triggered (the belt starting the loop-health audit)"
         required: false
         type: choice
         options:
           - manual
           - scheduled
+          - triggered
       version-bump:
         description: "Release version bump: patch, minor, major, or auto"
         required: false
