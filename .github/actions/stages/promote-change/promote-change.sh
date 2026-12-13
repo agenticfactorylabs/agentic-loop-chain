@@ -396,13 +396,22 @@ stage_is_red() {
 # carry: before 01/12/2026 they read as "no issue this loop knows" and stopped promotion for good
 # on every stage a reinstall had reached. A commit whose pull request cannot be read is not one,
 # so the stage still waits for a person.
-REINSTALL_BRANCH_PREFIX="loop/reinstall-"
+#
+# A release lands the same way: its update pull requests (delivery/update-<stage>, opened by the
+# release's targets step) merge into each stage directly too. On the Manager, 13/12/2026, the
+# 0.5.1 update's commits on dev and test read as "no issue this loop knows" and, with a fix merged
+# by hand beside them, left both stages to a person for two days while the fix waited on dev.
+REINSTALL_BRANCH_PREFIXES=("loop/reinstall-" "delivery/update-")
 reinstall_only() {
-  local sha head
+  local sha head prefix known
   for sha in "$@"; do
     head="$(gh api "repos/${REPO}/commits/${sha}/pulls" \
       --jq '[.[] | select(.merged_at != null)][0].head.ref // empty' 2>/dev/null)" || return 1
-    case "$head" in "${REINSTALL_BRANCH_PREFIX}"*) ;; *) return 1 ;; esac
+    known=false
+    for prefix in "${REINSTALL_BRANCH_PREFIXES[@]}"; do
+      case "$head" in "$prefix"*) known=true ;; esac
+    done
+    [ "$known" = true ] || return 1
   done
 }
 
