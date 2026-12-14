@@ -196,7 +196,7 @@ else
   assert_route "a green App CI run does not auto-trigger the gate" none \
     EVENT=workflow_run RUN_PR_NUMBER=7 RUN_CONCLUSION=success RUN_ID=99
 fi
-assert "a failed CI run is gated whoever opened the pull request, not for people only" false \
+assert "a failed CI run is routed for people's pull requests only; CI's own dispatch gates a bot's" true \
   "$(route_field human-only EVENT=workflow_run RUN_PR_NUMBER=7 RUN_CONCLUSION=failure RUN_ID=99)"
 assert_route "a cancelled App CI run does not auto-trigger the gate" none \
   EVENT=workflow_run RUN_PR_NUMBER=7 RUN_CONCLUSION=cancelled RUN_ID=99
