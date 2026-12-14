@@ -270,8 +270,13 @@ classify_route() {
       # Only a FAILED CI run on an attached pull request auto-dispatches the gate. A green
       # run reaches the gate through the consumer CI's dispatch-merge-gate job and the
       # belt, so routing success here would double-fire the gate for every passing
-      # pull request. GitHub delivers workflow_run only for CI runs whose actor is a human;
-      # a bot pull request's CI never arrives here at all, and the same two paths cover it.
+      # pull request.
+      #
+      # A failed run is routed for people's pull requests only (`human-only`): a bot pull
+      # request's verdict, red or green, reaches the gate through CI's own dispatch-merge-gate
+      # job. The loop pushes with its App's token, whose CI runs do raise workflow_run, so
+      # routing them here as well started two gates for one red verdict, each posting the same
+      # "Problems found" comment (watch log 14/12/2026, Software Factory Manager #1215).
       #
       # Shadow mode is the exception (FR-027): a green run arriving here is a person's, and the
       # gate assesses it advise-only. It goes with `human-only`, because a person can also push
@@ -288,6 +293,7 @@ classify_route() {
         pr_number="${RUN_PR_NUMBER}"
         ci_conclusion="failure"
         ci_run_id="${RUN_ID:-}"
+        human_only="true"
       elif [ "${RUN_EVENT:-}" = "push" ] && is_stage_branch "${RUN_HEAD_BRANCH:-}"; then
         # CI finished on a push to a stage branch, whatever it concluded: the push may have left
         # open agent pull requests conflicting, and its author is told which (T236). Only a

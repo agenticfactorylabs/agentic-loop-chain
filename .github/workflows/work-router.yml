@@ -1687,6 +1687,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # It lists open pull requests before closing a report (14/12/2026: 403 without it).
+      pull-requests: read
     steps:
       - name: Checkout workflow actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
