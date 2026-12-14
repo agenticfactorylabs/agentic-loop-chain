@@ -23,6 +23,12 @@
 #     Manager #977, 10/12/2026: every earlier finding fixed, but a conflicting head has no CI run, so
 #     the agent said `review` for want of CI): a person cannot judge a pull request the forge cannot
 #     merge, and the gate reviews the resolved head again, with its CI, before anyone is asked.
+#   - A person is not asked to make a change an agent can: when the agent says \`review\`, lists at
+#     least one blocker or major finding, and every check a person must judge (2 Auth & Security,
+#     3 API & Contracts, 5 CI/CD & Workflow, 6 Protected files, 8 Risk indicators) reads ✅, the
+#     review is a request for changes (watch log 14/12/2026, Software Factory Manager #1215: one
+#     major, a missing test, scored Tests and Confidence ⚠️ and went to a person). An assessment
+#     table that cannot be read leaves the agent's \`review\` alone.
 #   - A promotion is not changed by apply-review: it carries changes that each passed the gate,
 #     and a request for changes on it goes to a person instead.
 #   - The rounds are capped. Each change request the gate has already made on this pull request
@@ -57,6 +63,18 @@ minors="$(count minor)"
 serious=$((blockers + majors))
 # Blocker and major lines that are about the conflict with the base.
 about_conflict="$(printf '%s\n' "$body" | grep -iE "^[[:space:]]*[-*][[:space:]]+\[(blocker|major)\]" | grep -ciE "conflict" || true)"
+# Whether every check a person must judge reads ✅ in the assessment table: `yes`, `no`, or
+# `unknown` when a row is missing or carries no status.
+person_checks() {
+  local n line status any_flag=false
+  for n in 2 3 5 6 8; do
+    line="$(printf '%s\n' "$body" | grep -E "^[[:space:]]*\|?[[:space:]]*${n}[[:space:]]*(\||$(printf '\t'))" | sed -n 1p || true)"
+    status="$(printf '%s' "$line" | grep -oE '✅|⚠|❌' | sed -n 1p || true)"
+    [ -n "$status" ] || { echo unknown; return; }
+    [ "$status" = "✅" ] || any_flag=true
+  done
+  if [ "$any_flag" = true ]; then echo no; else echo yes; fi
+}
 
 case "$outcome" in
   merge | approve)
@@ -71,6 +89,9 @@ case "$outcome" in
   review)
     if [ "${HAS_CONFLICTS:-false}" = true ] && [ "$about_conflict" -eq "$serious" ]; then
       why="The agent said review, but the pull request conflicts with its base and every blocker or major finding, if any, is that conflict, which apply-review resolves; that is a change, not a person's call (I-98, I-101)."
+      outcome=changes
+    elif [ "$serious" -gt 0 ] && [ "$(person_checks)" = yes ]; then
+      why="The agent said review, but it listed ${blockers} blocker(s) and ${majors} major finding(s) and flagged none of the checks a person must judge (2, 3, 5, 6, 8); an agent can make those changes, and the gate reviews again."
       outcome=changes
     fi
     ;;

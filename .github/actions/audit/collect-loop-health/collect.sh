@@ -79,6 +79,24 @@ read_rest() { # read_rest <file> <path> [--paginate]
   fi
 }
 
+# A job cancelled before it started has no log, and its log answers 404: that is no outcome line
+# to recover, not a read that failed (first scheduled loop audit on the Manager, 14/12/2026: five
+# such jobs made every history incomplete, so the audit judged nothing).
+read_log() { # read_log <file> <path> [flags]
+  local file="$1" path="$2"
+  shift 2
+  rest=$((rest + 1))
+  if gh api "$@" "$path" >"$file" 2>"$work/err"; then return 0; fi
+  if grep -q 'HTTP 404' "$work/err"; then
+    echo "loop-health: ${path} has no log (the job never ran or its log expired)."
+    return 1
+  fi
+  complete=false
+  missing+=("$path")
+  echo "::warning::loop-health: could not read ${path}: $(head -c 300 "$work/err")"
+  return 1
+}
+
 read_graphql() { # read_graphql <file> <query> [-F name=value ...]
   local file="$1" query="$2"
   shift 2
@@ -123,7 +141,7 @@ while IFS= read -r run; do
   # Every attempt's jobs: a re-run's first attempt is where the failure was.
   if read_rest "$work/jobs.raw" "repos/${REPO}/actions/runs/${id}/jobs?filter=all&per_page=100"; then
     jq -c --argjson run "$run" '.jobs[]? | {run: $run.id, runTitle: $run.title, runUrl: $run.url, id, name, conclusion,
-      completed: .completed_at, step: ([(.steps // [])[] | select(.conclusion == "failure")][0].name
+      completed: .completed_at, ran: ((.steps // []) | length > 0), step: ([(.steps // [])[] | select(.conclusion == "failure")][0].name
         // [(.steps // [])[] | select(.conclusion != null and (.conclusion | IN("success", "skipped") | not))][0].name // null)}' \
       "$work/jobs.raw" >>"$work/jobs.jsonl"
   fi
@@ -141,12 +159,12 @@ while IFS= read -r job; do
   [ -n "$job" ] || continue
   jid="$(jq -r '.id' <<<"$job")"
   if [ -z "$(jq -c --argjson j "$jid" 'select(.job == $j)' "$work/lines.jsonl")" ]; then
-    if read_rest "$work/log.txt" "repos/${REPO}/actions/jobs/${jid}/logs" "${log_flags[@]}"; then
+    if read_log "$work/log.txt" "repos/${REPO}/actions/jobs/${jid}/logs" "${log_flags[@]}"; then
       tail -n 200 "$work/log.txt" | tr -d '\r' | sed -n 's/.*##\[\(notice\|warning\|error\)\]\(outcome=.*\)$/\2/p' | tail -n 1 |
         jq -Rc --argjson j "$job" '{run: $j.run, job: $j.id, line: .}' >>"$work/lines.jsonl"
     fi
   fi
-done < <(jq -c 'select(.conclusion != null and (.conclusion | IN("failure", "cancelled", "timed_out")))' "$work/jobs.jsonl")
+done < <(jq -c 'select(.ran != false and .conclusion != null and (.conclusion | IN("failure", "cancelled", "timed_out")))' "$work/jobs.jsonl")
 
 # 2. The forge state, in one read.
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
@@ -244,8 +262,10 @@ jq -n \
       | select($pr == null or $pr.merged != true or ((($pr.mergedAt | epoch) - ($j.completed | epoch)) / 60 > $mergeGrace))
       | {route: "merge-gate", job: job_of($j.name), step: ($j.step // "-"), reason: "merge-verdict-unmerged", outcome: "failed",
          at: $j.completed, url: $j.runUrl}),
-    # c) Failed or cancelled jobs with no outcome line of their own.
+    # c) Failed or cancelled jobs with no outcome line of their own. A job cancelled before it
+    #    started (a newer run took its concurrency group) is routine, not a problem.
     ($jobs[0][] | select(.conclusion != null and (.conclusion | IN("failure", "cancelled", "timed_out")))
+      | select((.conclusion == "cancelled" and .ran == false) | not)
       | . as $j | select([$lines[0][] | select(.job == $j.id)] | length == 0)
       | {route: route_of(.name), job: job_of(.name), step: (.step // "-"), reason: .conclusion, outcome: "incomplete",
          at: (.completed // $to), url: .runUrl}),
