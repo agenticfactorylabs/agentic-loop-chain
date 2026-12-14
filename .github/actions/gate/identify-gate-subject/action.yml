@@ -175,11 +175,11 @@ runs:
         # changes nothing, so its judgement can be compared with the people's (FR-027).
         advise=false
         if [ "$(jq -r '.author.is_bot' <<<"$pr")" = "true" ]; then
-          # The shadow route -- a green CI run on a person's pull request -- is for people's
-          # pull requests only. A bot pull request's verdict reaches the gate through CI's own
-          # dispatch, and gating it here too would assess one verdict twice.
+          # The router's CI-completion route -- a green run in shadow mode, or a red one -- is
+          # for people's pull requests only. A bot pull request's verdict reaches the gate
+          # through CI's own dispatch, and gating it here too would assess one verdict twice.
           if [ "${HUMAN_ONLY:-false}" = "true" ]; then
-            none "PR #$PR_NUMBER was opened by this loop; its CI verdict reaches the gate through CI's own dispatch, not the shadow route."
+            none "PR #$PR_NUMBER was opened by this loop; its CI verdict reaches the gate through CI's own dispatch, not the router's CI-completion route."
           fi
         else
           if [ "${SHADOW_HUMAN:-false}" != "true" ]; then

@@ -662,8 +662,11 @@ jobs:
             fast-forward only, so a rebase is computed, refused and lost.
 
             **Verdict:** review
+      # Not while a person's change request holds the pull request: the gate then stands down
+      # without a verdict, and a comment saying it will request changes promised what it does
+      # not do (watch log 14/12/2026, Software Factory Manager #1215).
       - name: Comment on issue - problems found, solving them
-        if: needs.subject.outputs.advise != 'true' && needs.subject.outputs.conclusion == 'failure' && (inputs.attempts_so_far || '0') == '0'
+        if: needs.subject.outputs.advise != 'true' && needs.subject.outputs.review_blocked != 'true' && needs.subject.outputs.conclusion == 'failure' && (inputs.attempts_so_far || '0') == '0'
         uses: ./.github/actions/forge/create-issue-comment
         with:
           token: ${{ steps.app-token.outputs.token }}
