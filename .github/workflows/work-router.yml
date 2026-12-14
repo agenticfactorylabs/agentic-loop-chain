@@ -487,6 +487,8 @@ jobs:
         run: bash ./.github/actions/audit/audit-changed/audit-changed.sh
       # The route is annotated on every run, including the many that choose none: an event
       # that went nowhere and an event nothing was listening for look identical otherwise.
+      # A member's new issue is routed to triage but call-triage declines it (it starts when labelled):
+      # the detail says so, or the line read as a triage run that never came (T032, 13/12/2026).
       - name: Record the outcome
         if: always()
         uses: ./.github/actions/outcome/record-outcome
@@ -495,7 +497,7 @@ jobs:
           reason: ${{ steps.route.outcome == 'skipped' && 'not-armed' || steps.route.outputs.route == 'none' && 'no-route' || 'dispatched' }}
           route: ${{ steps.route.outputs.route || 'none' }}
           subject: ${{ steps.route.outputs.issue-number && format('#{0}', steps.route.outputs.issue-number) || steps.route.outputs.pr-number && format('#{0}', steps.route.outputs.pr-number) || '-' }}
-          detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
+          detail: "${{ steps.route.outcome == 'skipped' && 'Scheduled runs are inert until software-factory doctor --forge --arm passes and sets the LOOP_ARMED repository variable to true; nothing ran.' || steps.route.outputs.route == 'none' && format('No route for this {0} event.', github.event_name) || (github.event_name == 'issues' && github.event.action == 'opened' && steps.route.outputs.route == 'triage') && 'Routed this new issue to triage, which runs at once only for an outside collaborator''s issue; a member''s starts when it is labelled triage or triage is dispatched.' || format('Routed this {0} event to {1}.', github.event_name, steps.route.outputs.route) }}"
 
   call-refine:
     needs: [classify, authorize]
