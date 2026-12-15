@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/verification/verify-route-matrix/verify-route-matrix.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 # Exercise the router's real classifier. This sources classify-route.sh rather than
 # restating it, so a change to the route table cannot pass here by being copied twice.
 #
@@ -42,18 +42,6 @@ FAIL=0
 # A partial install projects its route selection here and into the two route loops and the
 # exclusion check below. The package marks each place with a route-matrix comment line, which
 # every install removes (007 T220).
-# Projected route selection.
-# Written by @agenticfactorylabs/loop at install time. The candidate
-# lists come from this file, so a route the catalogue does not name yet stays
-# asserted; the selection below is the only part an install changes.
-# shellcheck disable=SC2034 # read back by the next install's projection
-ROUTE_CANDIDATES="refine implement triage apply-review merge-gate audit docs-audit loop-audit"
-# shellcheck disable=SC2034 # read back by the next install's projection
-HUMAN_ROUTE_CANDIDATES="refine implement apply-review"
-UNCONDITIONAL_ROUTES="bot-approve audit-close cleanup-artifacts belt validate doctor release ci-break base-churn"
-SELECTED_ROUTES="refine implement triage apply-review merge-gate audit docs-audit"
-SELECTED_HUMAN_ROUTES="refine implement apply-review"
-EXCLUDED_ROUTES="loop-audit"
 
 # Classify one event and read a single field out of the result.
 route_field() {
@@ -494,12 +482,121 @@ if [ -f "$MERGE_GATE_WORKER_MD" ]; then
     ! grep -qF -e "if: steps.plan.outputs.request_review == 'true'" <<<"$gate_src"; then
     REVIEW_MODE_OK=0
     echo "FAIL: the merge gate is in fix mode and its change-request step is not guarded by review mode" >&2
-  elif grep -qF -e "- name: Dismiss the gate's own change requests" <<<"$gate_src"; then
+  # The base check makes change requests in fix mode too (feature 016 FR-013), so with it
+  # installed the steps that answer one belong in fix mode as well.
+  elif grep -qF -e "- name: Dismiss the gate's own change requests" <<<"$gate_src" &&
+    ! grep -qF -e "- name: Run the new tests on the base" <<<"$gate_src"; then
     REVIEW_MODE_OK=0
     echo "FAIL: the merge gate is in fix mode and still carries review mode's dismissal step" >&2
   fi
 fi
 if [ "$REVIEW_MODE_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+echo "── The base check, whole or absent (feature 016 US2) ─────────────────────"
+
+# The tests a bot pull request adds or changes run on the base without the change (FR-010). Half
+# of it is worse than none: a selection with no run passes every test, a run with no change-request
+# steps finds a test that proves nothing and leaves the issue reserved. It runs in the gate's
+# protected-changes job, which only reads the repository, and skips a promotion itself.
+BASE_CHECK_OK=1
+if [ -f "$MERGE_GATE_WORKER_MD" ]; then
+  gate_src="$(tr -d '\r' <"$MERGE_GATE_WORKER_MD")"
+  if grep -qF -e "- name: Run the new tests on the base" <<<"$gate_src" ||
+    grep -qF -e "- name: Select the tests this change adds or changes" <<<"$gate_src"; then
+    for step in "Select the tests this change adds or changes" "Check out the head for the base check" \
+      "Run the new tests on the base" "Request the changes as a review" "Release the issue for apply-review" \
+      "Dismiss the gate's own change requests" "Hand the change to a person when the review is refused"; do
+      grep -qF -e "- name: ${step}" <<<"$gate_src" ||
+        { BASE_CHECK_OK=0; echo "FAIL: the base check is installed in part: the merge gate has no '${step}' step" >&2; }
+    done
+    for name in BASE_TEST_PROJECTS DOCS_PATTERN; do
+      grep -qE "^  ${name}: " <<<"$gate_src" ||
+        { BASE_CHECK_OK=0; echo "FAIL: the base check is installed and the merge gate does not declare ${name}" >&2; }
+    done
+    for script in select-tests run-base-tests; do
+      [ -f "${HERE}/../../gate/base-tests/${script}.sh" ] ||
+        { BASE_CHECK_OK=0; echo "FAIL: the base check is installed and gate/base-tests/${script}.sh is not" >&2; }
+    done
+    # The checkout runs the pull request's tests: it must keep no credential.
+    [ "$(awk '/- name: Check out the head for the base check/{f=1} f&&/persist-credentials: false/{print "ok"; exit} f&&/- name: Run the new tests/{exit}' <<<"$gate_src")" = ok ] ||
+      { BASE_CHECK_OK=0; echo "FAIL: the base check's checkout keeps its credential, and it runs the pull request's code" >&2; }
+    grep -qF -e "BASE_TESTS_RESULT:" <<<"$gate_src" ||
+      { BASE_CHECK_OK=0; echo "FAIL: the base check's result does not reach the person-review decision, so nothing after it reads it" >&2; }
+  fi
+fi
+if [ "$BASE_CHECK_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+echo "── The gate's rules, from the base and protected (feature 016 FR-021) ────"
+
+# The gate judges a change by the rule documents as the base has them, copied before its agent
+# starts; and a change to one of them is a protected file, so it goes to a person. Either half
+# alone lets a pull request loosen the rules it is judged by.
+RULES_OK=1
+if [ -f "$MERGE_GATE_WORKER_MD" ]; then
+  gate_src="$(tr -d '\r' <"$MERGE_GATE_WORKER_MD")"
+  rule_documents="$(awk -F": " '/^  RULE_DOCUMENTS: /{ sub(/^  RULE_DOCUMENTS: /, ""); print; exit }' <<<"$gate_src")"
+  protected="$(awk '/^  PROTECTED_FILES: /{ sub(/^  PROTECTED_FILES: /, ""); print; exit }' <<<"$gate_src")"
+  if [ -z "$rule_documents" ]; then
+    RULES_OK=0; echo "FAIL: the merge gate declares no RULE_DOCUMENTS, so it judges by the pull request's own rules" >&2
+  else
+    grep -qF -e 'RULE_DOCUMENTS: ${{ env.RULE_DOCUMENTS }}' <<<"$gate_src" ||
+      { RULES_OK=0; echo "FAIL: the merge gate's fetch step is not given RULE_DOCUMENTS" >&2; }
+    grep -qF -e "/tmp/gh-aw/agent/base-rules/" <<<"$gate_src" ||
+      { RULES_OK=0; echo "FAIL: the merge gate's prompt does not tell the agent to judge by base-rules/" >&2; }
+    # The single-quoted YAML scalar holds JSON; a doubled quote is one quote.
+    json="${rule_documents#\'}"; json="${json%\'}"; json="${json//\'\'/\'}"
+    mapfile -t documents < <(jq -r '.[]' <<<"$json" 2>/dev/null | tr -d '\r')
+    [ "${#documents[@]}" -gt 0 ] ||
+      { RULES_OK=0; echo "FAIL: the merge gate's RULE_DOCUMENTS is not a JSON list of paths: ${rule_documents}" >&2; }
+    for document in "${documents[@]}"; do
+      [[ "$document" =~ $protected ]] ||
+        { RULES_OK=0; echo "FAIL: '${document}' is a rule the gate judges by, and a change to it is not a protected file (${protected})" >&2; }
+    done
+  fi
+fi
+if [ "$RULES_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+echo "── A learned rule is a person's to merge (feature 016 FR-025) ────────────"
+
+# The repeated-findings pass proposes a rule by pull request, and nothing in the loop may merge it.
+# Two holds: the pull request carries no issue marker, so the gate finds no issue and hands it to a
+# person; and the document is a protected file. This row keeps the first: the script that opens
+# the pull request writes its own marker and never an issue's.
+PROPOSAL_OK=1
+proposal_script="${HERE}/../../learn/conclude-learn-rules/conclude-learn-rules.sh"
+if [ -f "$proposal_script" ]; then
+  proposal_src="$(tr -d '\r' <"$proposal_script")"
+  grep -qF -e "marker_line learned-rule-proposal" <<<"$proposal_src" ||
+    { PROPOSAL_OK=0; echo "FAIL: the learned-rule proposal does not carry its learned-rule-proposal marker" >&2; }
+  if grep -qE "implement-issue|[Cc]loses #|[Ff]ixes #" <<<"$proposal_src"; then
+    PROPOSAL_OK=0; echo "FAIL: the learned-rule proposal names an issue, so the merge gate could merge it unattended" >&2
+  fi
+fi
+if [ "$PROPOSAL_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+echo "── The done check, whole or absent (feature 016 US3) ─────────────────────"
+
+# implement and apply-review refuse the agent's stop until the verify command passes, under every
+# engine that can (contracts/done-check.md). Half of it is worse than none: a hook with no script
+# refuses nothing, and a record that is kept but never read hides that the check gave up.
+DONE_CHECK_OK=1
+for worker in agent-implement agent-apply-review; do
+  worker_md="${GITHUB_DIR}/workflows/${worker}.md"
+  [ -f "$worker_md" ] || continue
+  worker_src="$(tr -d '\r' <"$worker_md")"
+  grep -qF -e "- name: Hand the verify command to the session's stop hook" <<<"$worker_src" || continue
+  for step in "Keep the done check's record" "Read whether the done check gave up"; do
+    grep -qF -e "- name: ${step}" <<<"$worker_src" ||
+      { DONE_CHECK_OK=0; echo "FAIL: ${worker} hands the agent a done check and has no '${step}' step" >&2; }
+  done
+  grep -qF -e "note: \${{ steps.stop-check.outputs.note }}" <<<"$worker_src" ||
+    { DONE_CHECK_OK=0; echo "FAIL: ${worker} reads the done check's record and its outcome line does not carry it" >&2; }
+  [ -f "${HERE}/../../implement/verify-on-stop/verify-on-stop.sh" ] ||
+    { DONE_CHECK_OK=0; echo "FAIL: ${worker} hands the agent a done check and implement/verify-on-stop is not installed" >&2; }
+  [ -f "${HERE}/../../implement/read-stop-check/action.yml" ] ||
+    { DONE_CHECK_OK=0; echo "FAIL: ${worker} reads the done check's record and implement/read-stop-check is not installed" >&2; }
+done
+if [ "$DONE_CHECK_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
 echo "── Every scheduled route, both ends (research R7) ────────────────────────"
 
@@ -521,7 +618,7 @@ mapfile -t ROUTER_CRONS < <(
 # constant with no schedule in front of it says a route runs on a clock that was never
 # started. The second is checked below; this is the first.
 if [ "${#ROUTER_CRONS[@]}" -eq 0 ]; then
-  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
+  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON LEARN_RULES_CRON; do
     if declare -p "$name" >/dev/null 2>&1 && [ -n "${!name}" ]; then
       SCHEDULE_OK=0
       echo "FAIL: the router runs on no schedule at all, but the classifier still carries ${name}='${!name}'; one of the two files was written from a different profile" >&2
@@ -546,7 +643,7 @@ for cron in "${ROUTER_CRONS[@]}"; do
   if [ -n "$mapped" ] && declare -p "$mapped" >/dev/null 2>&1 && [ -n "${!mapped}" ]; then
     answered="${mapped}, as a slower rate"
   fi
-  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
+  for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON LEARN_RULES_CRON; do
     [ -z "$answered" ] || break
     declare -p "$name" >/dev/null 2>&1 || continue
     [ "${!name}" = "$cron" ] || continue
@@ -567,7 +664,7 @@ done
 
 # And the other way: a constant the classifier answers to that no schedule fires is a route
 # that can only be reached by hand, which is not what a cron constant says it is.
-for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON; do
+for name in AUDIT_CRON AUDIT_CLOSE_CRON CLEANUP_ARTIFACTS_CRON BELT_CRON PROMOTE_CRON SYNC_STAGES_CRON LOOP_AUDIT_CRON LEARN_RULES_CRON; do
   declare -p "$name" >/dev/null 2>&1 || continue
   value="${!name}"
   [ -n "$value" ] || continue
@@ -1406,7 +1503,7 @@ fi
 # label must pass the authorize gate, or anyone able to comment can start a model run that
 # writes code. Asserted here because removing the gate would otherwise be a silent, one-line
 # change that nothing fails on.
-for route in $SELECTED_HUMAN_ROUTES; do
+for route in refine implement apply-review; do
   if grep -qE "route == '${route}'.*needs\.authorize\.outputs\.trusted == 'true'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
   else
@@ -1430,7 +1527,8 @@ if [ -f "${GITHUB_DIR}/workflows/agent-triage.md" ]; then
   fi
 fi
 
-for route in $SELECTED_ROUTES $UNCONDITIONAL_ROUTES; do
+for route in refine implement triage apply-review merge-gate audit bot-approve \
+  audit-close cleanup-artifacts belt validate doctor release ci-break base-churn docs-audit loop-audit; do
   if grep -q "route == '${route}'" "$ROUTER_YML"; then
     PASS=$((PASS + 1))
   else
@@ -1458,7 +1556,7 @@ done < <(sed -n '/^      operation:/,/^      issue-number:/p' "$ROUTER_YML" |
 #
 # A worker the repository did not select is skipped rather than failed -- which capabilities
 # are installed is a different question, asked elsewhere.
-readonly ROUTE_MODELS="agent-implement.md=anthropic/claude-sonnet-5 agent-refine.md=anthropic/claude-sonnet-5 agent-triage.md=anthropic/claude-sonnet-5 agent-apply-review.md=anthropic/claude-sonnet-5 agent-merge-gate.md=anthropic/claude-sonnet-5 agent-audit.md=anthropic/claude-sonnet-5 agent-docs-audit.md=anthropic/claude-sonnet-5 agent-loop-audit.md=anthropic/claude-sonnet-5 agent-release.md=anthropic/claude-sonnet-5"
+readonly ROUTE_MODELS="agent-implement.md=anthropic/claude-sonnet-5 agent-refine.md=anthropic/claude-sonnet-5 agent-triage.md=anthropic/claude-sonnet-5 agent-apply-review.md=anthropic/claude-sonnet-5 agent-merge-gate.md=anthropic/claude-sonnet-5 agent-audit.md=anthropic/claude-sonnet-5 agent-docs-audit.md=anthropic/claude-sonnet-5 agent-loop-audit.md=anthropic/claude-sonnet-5 agent-learn-rules.md=anthropic/claude-sonnet-5 agent-release.md=anthropic/claude-sonnet-5"
 
 for pair in $ROUTE_MODELS; do
   worker="${GITHUB_DIR}/workflows/${pair%%=*}"
@@ -1519,7 +1617,7 @@ done
 # credential variables its worker's engine reads and no other model credential: a variable the
 # callee does not declare is rejected by GitHub before a job is created, and a missing one leaves the
 # worker with no key. The pairs are `route=VAR,VAR`, from the profile's projected constants.
-readonly ROUTE_CREDENTIALS="implement=ANTHROPIC_API_KEY refine=ANTHROPIC_API_KEY triage=ANTHROPIC_API_KEY apply-review=ANTHROPIC_API_KEY merge-gate=ANTHROPIC_API_KEY audit=ANTHROPIC_API_KEY docs-audit=ANTHROPIC_API_KEY loop-audit=ANTHROPIC_API_KEY release=ANTHROPIC_API_KEY"
+readonly ROUTE_CREDENTIALS="implement=ANTHROPIC_API_KEY refine=ANTHROPIC_API_KEY triage=ANTHROPIC_API_KEY apply-review=ANTHROPIC_API_KEY merge-gate=ANTHROPIC_API_KEY audit=ANTHROPIC_API_KEY docs-audit=ANTHROPIC_API_KEY loop-audit=ANTHROPIC_API_KEY learn-rules=ANTHROPIC_API_KEY release=ANTHROPIC_API_KEY"
 readonly CREDENTIAL_VARIABLE_NAMES="ANTHROPIC_API_KEY CODEX_API_KEY COPILOT_GITHUB_TOKEN GEMINI_API_KEY OPENAI_API_KEY"
 
 caller_credentials() {
@@ -2052,7 +2150,7 @@ done
 # where the file is installed; the payload carries its template instead.
 # Each worker's engine is its route's (feature 015 US1), so the mechanism is checked per worker:
 # `agent-x.md=mechanism` pairs, from the profile's projected constants.
-readonly INSTRUCTIONS_MECHANISMS="agent-implement.md=config-prompt agent-refine.md=config-prompt agent-triage.md=config-prompt agent-apply-review.md=config-prompt agent-merge-gate.md=config-prompt agent-audit.md=config-prompt agent-docs-audit.md=config-prompt agent-loop-audit.md=config-prompt agent-release.md=config-prompt"
+readonly INSTRUCTIONS_MECHANISMS="agent-implement.md=config-prompt agent-refine.md=config-prompt agent-triage.md=config-prompt agent-apply-review.md=config-prompt agent-merge-gate.md=config-prompt agent-audit.md=config-prompt agent-docs-audit.md=config-prompt agent-loop-audit.md=config-prompt agent-learn-rules.md=config-prompt agent-release.md=config-prompt"
 INSTRUCTIONS_FILE="${GITHUB_DIR}/agent-instructions/factory.instructions.md"
 if [ -f "$INSTRUCTIONS_FILE" ]; then
   if grep_q -F 'Before any non-trivial change, read:' "$INSTRUCTIONS_FILE"; then
@@ -2165,16 +2263,62 @@ else
 fi
 if [ "$BUDGET_OK" -eq 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
-# A route this repository did not select must be gone from the router, not
-# merely unasserted: leaving it would let an unselected worker be called.
-for route in $EXCLUDED_ROUTES; do
-  if grep -q "route == '${route}'" "$ROUTER_YML"; then
-    FAIL=$((FAIL + 1))
-    echo "FAIL: excluded route '${route}' is still in work-router.yml" >&2
-  else
+# Feature 016 FR-007. The outsider close: when installed (triage.outsiders: close, the default), it
+# runs only on an opened issue whose author's permission the forge read as read or none, writes
+# with the plain workflow token and issues: write and never the App's, records its outcome, and no
+# agent job waits on it; and the triage dispatch then leaves an outsider's new issue alone.
+OUTSIDER_JOB="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  close-outsider-issue:$/,/^  [a-z][a-z0-9-]*:$/p')"
+TRIAGE_DISPATCH="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  dispatch-triage:$/,/^  [a-z][a-z0-9-]*:$/p')"
+if [ -n "$OUTSIDER_JOB" ]; then
+  if grep_q -F "github.event_name == 'issues' && github.event.action == 'opened'" <<<"$OUTSIDER_JOB" &&
+    grep_q -F "(needs.authorize.outputs.permission == 'read' || needs.authorize.outputs.permission == 'none')" <<<"$OUTSIDER_JOB" &&
+    grep_q -F 'token: ${{ github.token }}' <<<"$OUTSIDER_JOB" &&
+    grep_q -E '^      issues: write$' <<<"$OUTSIDER_JOB" &&
+    ! grep_q -F 'create-github-app-token' <<<"$OUTSIDER_JOB" &&
+    grep_q -F "'outsider-closed'" <<<"$OUTSIDER_JOB" &&
+    [ -f "${HERE}/../../forge/close-issue/close-issue.sh" ] &&
+    ! tr -d '\r' <"$ROUTER_YML" | grep_q -E '^    needs: .*close-outsider-issue' &&
+    { [ -z "$TRIAGE_DISPATCH" ] || grep_q -F "&& !(github.event_name == 'issues' && github.event.action == 'opened')" <<<"$TRIAGE_DISPATCH"; }; then
     PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: the outsider close is not limited to an opened issue whose author reads as read or none, does not write with the workflow token alone, records no outcome, has a job waiting on it, or triage still takes an outsider's new issue (016 FR-007)" >&2
   fi
-done
+elif [ -n "$TRIAGE_DISPATCH" ] && grep_q -F "&& !(github.event_name == 'issues' && github.event.action == 'opened')" <<<"$TRIAGE_DISPATCH"; then
+  FAIL=$((FAIL + 1))
+  echo "FAIL: triage.outsiders is triage (no close job), yet the triage dispatch still leaves an outsider's new issue alone (016 FR-007)" >&2
+else
+  PASS=$((PASS + 1))
+fi
+
+# Feature 016 FR-004 to FR-006. Plan approval: installed only with refine.requireApproval on, and
+# then as a pair. The approval job decides inside for every actor (the bot's own label is refused
+# there, never trusted), with the App's token so its implement label starts implement; the
+# withdrawal ignores the bot's own edits and acts on a body edit or a refine label. `edited` is a
+# trigger exactly when they are installed, and no agent job waits on either.
+APPROVE_JOB="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  approve-plan:$/,/^  [a-z][a-z0-9-]*:$/p')"
+WITHDRAW_JOB="$(tr -d '\r' <"$ROUTER_YML" | sed -n '/^  withdraw-approval:$/,/^  [a-z][a-z0-9-]*:$/p')"
+EDITED_TRIGGER="$(tr -d '\r' <"$ROUTER_YML" | grep -cE '^      - edited$' || true)"
+if [ -n "$APPROVE_JOB" ] || [ -n "$WITHDRAW_JOB" ] || [ "$EDITED_TRIGGER" -gt 0 ]; then
+  if [ -n "$APPROVE_JOB" ] && [ -n "$WITHDRAW_JOB" ] && [ "$EDITED_TRIGGER" -eq 1 ] &&
+    grep_q -F "github.event.action == 'labeled'" <<<"$APPROVE_JOB" &&
+    ! grep_q -F "endsWith(github.actor, '[bot]')" <<<"$APPROVE_JOB" &&
+    grep_q -F 'MODE: approve' <<<"$APPROVE_JOB" &&
+    grep_q -F 'create-github-app-token' <<<"$APPROVE_JOB" &&
+    grep_q -F "!endsWith(github.actor, '[bot]')" <<<"$WITHDRAW_JOB" &&
+    grep_q -F "github.event.action == 'edited' && github.event.changes.body != null" <<<"$WITHDRAW_JOB" &&
+    grep_q -F 'MODE: withdraw' <<<"$WITHDRAW_JOB" &&
+    ! grep_q -F 'labeller_trusted' <<<"$APPROVE_JOB$WITHDRAW_JOB" &&
+    [ -f "${HERE}/../../router/decide-approval/decide-approval.sh" ] &&
+    ! tr -d '\r' <"$ROUTER_YML" | grep_q -E '^    needs: .*(approve-plan|withdraw-approval)'; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: plan approval is installed in part, trusts the bot, misses the App token, withdraws on the bot's own edits, or a job waits on it (016 FR-004 to FR-006)" >&2
+  fi
+else
+  PASS=$((PASS + 1))
+fi
 
 echo
 if [ "$FAIL" -eq 0 ]; then

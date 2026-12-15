@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/router/authorize-actor/authorize-actor.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/router/authorize-actor/authorize-actor.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # May the actor of this event start an agent? Public repositories must ask before an event can
-# start a model. Writes `trusted` and `is_outside_collaborator` (`true` or `false`) to
-# GITHUB_OUTPUT.
+# start a model. Writes `trusted` and `is_outside_collaborator` (`true` or `false`), and
+# `permission`, to GITHUB_OUTPUT.
 #
 #   no human actor (schedule, workflow_run, workflow_dispatch)   trusted
 #   the workflow token's bot, or the profile's App               trusted
@@ -18,6 +18,11 @@
 # private membership (`orgs/<org>/members/<login>` answers no for it), so every member who keeps
 # membership private read as an outsider, admins included.
 #
+# `permission` is what the forge answered for a human actor (admin, maintain, write, triage,
+# read or none), `unread` when it could not be read, and `-` for an event with no human actor or
+# the bot. The outsider close (feature 016 FR-007) acts only on `read` or `none`: a permission
+# that could not be read never closes anyone's issue.
+#
 # Environment: GH_TOKEN, ACTOR, EVENT, BOT_LOGIN (the profile's App login), GITHUB_REPOSITORY,
 # GITHUB_OUTPUT.
 
@@ -27,6 +32,7 @@ verdict() {
   {
     echo "trusted=$1"
     echo "is_outside_collaborator=$2"
+    echo "permission=${3:--}"
   } >> "$GITHUB_OUTPUT"
 }
 
@@ -48,19 +54,20 @@ if [ "$ACTOR" = "github-actions[bot]" ] || [ "$ACTOR" = "$BOT_LOGIN" ]; then
 fi
 
 permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" \
-  --jq '.permission' 2>/dev/null || echo "none")
+  --jq '.permission' 2>/dev/null) || permission="unread"
+[ -n "$permission" ] || permission="unread"
 
 case "$permission" in
   admin | maintain | write)
-    verdict true false
+    verdict true false "$permission"
     echo "::notice::$ACTOR has $permission permission. No triage: they can label work themselves."
     ;;
   read)
-    verdict false true
+    verdict false true "$permission"
     echo "::notice::$ACTOR is an outside collaborator (read permission). Triage route eligible."
     ;;
   *)
-    verdict false false
+    verdict false false "$permission"
     echo "::notice::$ACTOR has '$permission' permission on this repository. No agent will run."
     ;;
 esac

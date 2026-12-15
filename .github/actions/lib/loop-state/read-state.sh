@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/lib/loop-state/read-state.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/lib/loop-state/read-state.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Read the loop's state issue (feature 015 FR-135, data-model LoopStateIssue): the one open issue
 # the App wrote, marked `<!-- loop-health -->`, whose body holds the belt's named marker blocks

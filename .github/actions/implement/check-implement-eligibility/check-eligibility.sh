@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/implement/check-implement-eligibility/check-eligibility.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/implement/check-implement-eligibility/check-eligibility.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Is this issue one implement should start on now? Writes `eligible=true|false` to
 # GITHUB_OUTPUT, and `blocked_by=#M #N` when open blockers are why it is not.
@@ -9,6 +9,7 @@
 #
 # Environment: GH_TOKEN, ISSUE_NUMBER, GITHUB_REPOSITORY, GITHUB_OUTPUT, BASE_BRANCH, FUTURE_LABEL
 # (the profile's `labels.future`; a profile may rename it, so the word is never matched literally),
+# AWAITING_APPROVAL_LABEL (the profile's `labels.awaitingApproval`, feature 016 FR-004),
 # WORKSTREAM_HOME (the workstreams this repository is the home of, comma-separated; absent or
 # empty everywhere else).
 
@@ -32,6 +33,15 @@ future_label="${FUTURE_LABEL:-future}"
 if jq -e --arg label "$future_label" 'index($label)' >/dev/null <<<"$labels"; then
   echo "eligible=false" >> "$GITHUB_OUTPUT"
   echo "::notice::Issue #$ISSUE_NUMBER has the ${future_label} label. Automated implementation skipped."
+  exit 0
+fi
+
+# A plan waiting for a person's approval is not built, however implement was asked for: the
+# approval moves it on (feature 016 FR-004). Only with approval on does the label exist.
+awaiting_label="${AWAITING_APPROVAL_LABEL:-awaiting-approval}"
+if jq -e --arg label "$awaiting_label" 'index($label)' >/dev/null <<<"$labels"; then
+  echo "eligible=false" >> "$GITHUB_OUTPUT"
+  echo "::notice::Issue #$ISSUE_NUMBER is waiting for approval (${awaiting_label}). Automated implementation skipped."
   exit 0
 fi
 
