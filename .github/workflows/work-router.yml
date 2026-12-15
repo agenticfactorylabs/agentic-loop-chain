@@ -1831,9 +1831,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
+    # The collector reads with this job's token: each run's outcome lines are check-run
+    # annotations, which the App's installation is not granted (`checks`), so with the App token
+    # every such read was refused and no history was ever complete (watch log 14/12/2026). The
+    # starter dispatches with the App token.
     permissions:
       actions: write
+      checks: read
       contents: read
+      issues: read
+      pull-requests: read
     steps:
       - name: Check out the collector and the starter
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1865,7 +1872,7 @@ jobs:
         id: collect
         uses: ./.github/actions/audit/collect-loop-health
         with:
-          github-token: ${{ steps.app-token.outputs.token }}
+          github-token: ${{ github.token }}
           bot-login: "agenticfactorylabs-loop[bot]"
           window-hours: "24"
           max-runs: "30"
