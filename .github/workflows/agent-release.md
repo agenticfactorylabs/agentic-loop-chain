@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-release.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/agent-release.md. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   GIT_AUTHOR_NAME: "agenticfactorylabs-loop[bot]"
   # The belt dispatches this worker as the App, and `on.bots:` does not apply to a called worker:
@@ -8,7 +8,7 @@ env:
   GIT_AUTHOR_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
   GIT_COMMITTER_NAME: "agenticfactorylabs-loop[bot]"
   GIT_COMMITTER_EMAIL: "agenticfactorylabs-loop[bot]@users.noreply.github.com"
-  REPO_RULES: "Write release notes only from the commit log you are given. Do not invent changes, and do not bump, tag, commit or push anything yourself. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
+  REPO_RULES: "Write release notes only from the commit log you are given. Do not invent changes, and do not bump, tag, commit or push anything yourself. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md. Also read the rules learned from repeated review findings, .agents/learned-rules.md, if present."
   # Where the current version is read from and, except for git-tag, written to:
   # package-manifest, git-tag, python-project or none. Under none nothing is
   # bumped or tagged and the notes go to the step summary (FR-016).

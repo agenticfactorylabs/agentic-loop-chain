@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/belt/activity/lib.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/belt/activity/lib.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # Shared by wake.sh and decide.sh (feature 015, contracts/activity-state.md): writing the activity
 # variables and recording the activity outcome. Source it; it defines functions only.

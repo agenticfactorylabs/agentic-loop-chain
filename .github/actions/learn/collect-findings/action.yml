@@ -1,0 +1,49 @@
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/learn/collect-findings/action.yml. Profile digest: 533f501f068f. Update with software-factory update --force; consumer edits may be overwritten.
+name: Collect the repeated gate findings
+description: |
+  Groups the merge gate's `gate-finding` markers in the window by check and area, keeps the groups
+  that recurred on at least min-occurrences pull requests and have no proposal open or just
+  decided, and writes at most three to the agent's folder (feature 016 FR-022, FR-023).
+  Deterministic; no model.
+inputs:
+  github-token:
+    description: A token that reads the repository's comments and pull requests.
+    required: true
+  bot-login:
+    description: The App's login; only its markers count.
+    required: true
+  window-days:
+    description: How many days of findings are read.
+    required: true
+  min-occurrences:
+    description: How many pull requests a group needs before a rule is proposed.
+    required: true
+  proposal-label:
+    description: The label every proposal carries.
+    required: true
+  output-path:
+    description: Where the groups are written.
+    required: false
+    default: /tmp/gh-aw/agent/finding-groups.json
+outputs:
+  groups:
+    description: How many groups are due.
+    value: ${{ steps.collect.outputs.groups }}
+  complete:
+    description: false when the forge could not be read.
+    value: ${{ steps.collect.outputs.complete }}
+runs:
+  using: composite
+  steps:
+    - name: Group the findings
+      id: collect
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        BOT_LOGIN: ${{ inputs.bot-login }}
+        WINDOW_DAYS: ${{ inputs.window-days }}
+        MIN_OCCURRENCES: ${{ inputs.min-occurrences }}
+        PROPOSAL_LABEL: ${{ inputs.proposal-label }}
+        OUTPUT: ${{ inputs.output-path }}
+      run: bash "${GITHUB_ACTION_PATH}/collect-findings.sh"
