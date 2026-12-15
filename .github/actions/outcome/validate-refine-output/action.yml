@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/validate-refine-output/action.yml. Profile digest: 2939925047d0. Update with software-factory update --force; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/outcome/validate-refine-output/action.yml. Profile digest: 533f501f068f. Update with software-factory update --force; consumer edits may be overwritten.
 name: Validate refine output
 description: Verify agent_output.json contains a usable refinement outcome before any GitHub writes.
 inputs:
@@ -19,8 +19,14 @@ outputs:
     description: Whether the output contains a usable replacement body or clarification comment.
     value: ${{ steps.validate.outputs.valid }}
   outcome:
-    description: "Deterministic refinement outcome: complete, questions, or invalid."
+    description: "Deterministic refinement outcome: complete, split, workstream, questions, or invalid."
     value: ${{ steps.validate.outputs.outcome }}
+  readiness-score:
+    description: "The readiness score the workflow added up from the agent's four parts, 0 to 100, or none (feature 016 FR-003)."
+    value: ${{ steps.validate.outputs.readiness_score }}
+  readiness-json:
+    description: "The readiness record as one line of JSON: the score and the parts with their reasons, or the score none and why."
+    value: ${{ steps.validate.outputs.readiness_json }}
 runs:
   using: composite
   steps:
@@ -38,6 +44,10 @@ runs:
         outcome="$(bash "${{ github.action_path }}/validate-refine-output.sh" "$OUTPUT_FILE" "$MARKER" "$COMMENT_PREFIX" "$ISSUE_NUMBER")"
         echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
         echo "valid=$([ "$outcome" != 'invalid' ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+        readiness="$(bash "${{ github.action_path }}/readiness-score.sh" "$OUTPUT_FILE" "$ISSUE_NUMBER")"
+        echo "readiness_json=$readiness" >> "$GITHUB_OUTPUT"
+        echo "readiness_score=$(jq -r '.score | tostring' <<<"$readiness")" >> "$GITHUB_OUTPUT"
 
         if [ "$outcome" = 'invalid' ]; then
           echo "::warning::Agent output has no usable refinement outcome. It will not be applied."

@@ -1,8 +1,8 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-implement.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/agent-implement.md. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   VERIFY_COMMANDS: "pnpm install --frozen-lockfile && pnpm run build && pnpm run test"
-  REPO_RULES: "Implement only the selected issue. Follow the repository's own documentation and conventions, and do not weaken tests or bypass checks. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
+  REPO_RULES: "Implement only the selected issue. Follow the repository's own documentation and conventions, and do not weaken tests or bypass checks. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md. Also read the rules learned from repeated review findings, .agents/learned-rules.md, if present."
   VERIFY_COMMANDS_SCOPED: "pnpm run lint"
   LINT_FIX_COMMAND: "pnpm run lint --fix"
   PLAN_RUN_SKILL: plan-run
@@ -128,6 +128,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           BASE_BRANCH: "dev"
           FUTURE_LABEL: "future"
+          AWAITING_APPROVAL_LABEL: "awaiting-approval"
         run: bash ./.github/actions/implement/check-implement-eligibility/check-eligibility.sh
 
       # Asked here, and not only in the router, because here is inside the concurrency
@@ -864,7 +865,8 @@ steps:
       output-path: ${{ env.ISSUE_CONTEXT_PATH }}
   # Under an engine with a stop hook the session cannot finish while the verify command fails;
   # it is refused three times at most, then may end, and the gate still checks CI (feature 007
-  # X10, FR-026). The settings file is the engine's; the hook is a managed script.
+  # X10, FR-026). One script under every engine that can refuse a stop, each handed it its own way,
+  # outside the checkout (feature 016 US3, contracts/done-check.md); the hook is a managed script.
 # The pipeline refuses to start without its specification tool, and it is right to: every phase
 # after exploration writes through it. It used to arrive only through the OpenCode engine's own
 # import, so under any other engine the tool was never there, and the kit's precondition stopped
