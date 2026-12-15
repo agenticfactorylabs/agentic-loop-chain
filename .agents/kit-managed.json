@@ -16,7 +16,7 @@
     ".agents/skills/plan-verification/SKILL.md": "ee7d2612d9c432b574fe5837e8b54a687c61f2f717a377a8d293ec0e837ed6e0",
     ".agents/skills/repo-audit/SKILL.md": "1e7a7699e25d7e2e5cbdacb250ab538d38322c7312218191e1e57ae471bfda6f",
     ".agents/skills/repo-verify/SKILL.md": "faa623b628a0886f5518d64cc83ee3b795a46e980544ee3a02f2f4399fa2a0b3",
-    ".agents/skills/guardrails-generic/SKILL.md": "05f67edf45f4aa6e37afce75ac31286cac1fe6f3276ca706bf72f9dc4d1f3b3c",
+    ".agents/skills/guardrails-generic/SKILL.md": "37b2771d23b3f20d3dd8b18a83455a2a82678aa9df8ebd4f28ede0a9b5a246b1",
     ".agents/skills/plan-archive/SKILL.md": "fe7a3bd1ce4ae47ce744be18a1cd7e428d8f0ba9ef3fdc135ef706348dc5ab02",
     ".agents/commands/plan-archive.md": "275d901779eec8ba3b6c24804e6903b8a22e460724ef9bfe33d3cfe0cad80111",
     ".agents/commands/plan-explore.md": "6670794644c1b6b2ab8c3f85efe7d1e19ede42dbf37e075c76612615abee6cfd",
@@ -28,10 +28,10 @@
     ".agents/commands/repo-audit.md": "3facdee34f48b36ae70a09c32e09d7695c3df0df8fa3ef814ff3cf5a4d494d10",
     ".agents/commands/repo-verify.md": "3f53aa40f37b0113a5b3ff649f40218ce497e763e19eadc87bd92da6817a1f73",
     ".agents/hooks/claude-pre-tool.mjs": "ac6a7dba9a8d24067b1718525e919996c944eedc9c296ed6bb779a48b50c764d",
-    ".agents/hooks/refusals.mjs": "356c0e994e41bf9182ceb86e18f1db718cd75f4f8022556cde5d0280b92fbd4d",
+    ".agents/hooks/refusals.mjs": "e40aed1554564435b10b1ca3dc85073e59dfb778c980a7a9edcda4ddc2b194e9",
     ".agents/KIT.md": "84f8e40385885796f66c5fcf1da0742a22bda1c5ae579f5b54c33fe2420575d8",
     ".agents/scripts/diff-budget.mjs": "452c94594bcf2215fce9ce79ec752b106e89c74417cf49a061d5c73469183b65",
-    ".opencode/plugins/subagent-monitor.js": "d61ab3bd7b1e0e3504e7394fa0b366d8fa2085c7a2869528e46ab461a67dc48e",
+    ".opencode/plugins/subagent-monitor.js": "b143a554073b35384f1fffcce5c514e3df93f80f8a0cae9425e2498ef015062e",
     ".opencode/plugins/subagent-tiers.js": "5f12cbc0c94bfa419556d25e0cbc174bb6ce48e5ad2448d92be648e667a6745a",
     ".opencode/plugins/system-reminders.js": "86a829f2eb63a9d94585d32ca1ccd1ca6a70c33de26806fd8278ec583f4fa3ce",
     ".opencode/tui/subagents.tsx": "480f7a990fcef552f2492584d61791a66c6936a6b2f3a7c26b52ec3ecbe97b95",
@@ -39,7 +39,7 @@
     "openspec/specs/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "sources": {
-    ".agents/skills/guardrails-generic/SKILL.md": "05f67edf45f4aa6e37afce75ac31286cac1fe6f3276ca706bf72f9dc4d1f3b3c",
+    ".agents/skills/guardrails-generic/SKILL.md": "37b2771d23b3f20d3dd8b18a83455a2a82678aa9df8ebd4f28ede0a9b5a246b1",
     ".agents/skills/plan-archive/SKILL.md": "fe7a3bd1ce4ae47ce744be18a1cd7e428d8f0ba9ef3fdc135ef706348dc5ab02"
   }
 }

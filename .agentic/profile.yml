@@ -99,6 +99,9 @@ release:
 
 audit:
   cronSlot: 3
+  architecture:
+    layers: [{"name": "web", "paths": ["src/web/**"], "mayImport": ["domain", "shared"]}, {"name": "domain", "paths": ["src/domain/**"], "mayImport": ["shared"]}, {"name": "shared", "paths": ["src/shared/**"], "mayImport": []}]
+    moduleDepth: 2
 
 # The router's clocks. This repository is public, so hosted minutes cost nothing, and the
 # clocks that run no model are on. Promotion has no clock: since 10/12/2026 the belt compares
@@ -148,3 +151,26 @@ gate:
   reach:
     ownerPaths: ["owned/**"]
     newDependencies: true
+  baseTests:
+    enabled: true
+
+budgets:
+  weekly:
+    triage:
+      credits: 100000
+
+loopAudit:
+  enabled: true
+
+learnedRules:
+  enabled: true
+
+dormancy:
+  enabled: true
+  dormantRate:
+    belt: "53 5 * * *"
+
+refine:
+  readiness:
+    threshold: 70
+  requireApproval: true

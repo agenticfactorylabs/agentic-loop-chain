@@ -1,10 +1,11 @@
 {
   "schema": 1,
-  "package": "@agenticfactorylabs/loop",
+  "package": "@software-factory-dev/loop",
   "version": "0.5.1",
-  "digest": "2939925047d0d863ff1a93966234edab0f931f9726f59bda07a5cedf4eafa4a5",
-  "profileSha256": "081d0fb5efad54eb4f84e9fbb058ec93d1108aefeb13088d5f7c496eea2d7d95",
+  "digest": "533f501f068f1b974a9fd9a8ac94c7e5f7387835c67e79db0dcd2d4f24d06a50",
+  "profileSha256": "29f914a8e7b3b3ba057562363a0582e4d73cc1ecc9dc9d522b53dea2c4d03b21",
   "values": {
+    "audit.architecture.moduleDepth": 2,
     "audit.cronSlot": 3,
     "bot.appIdSecret": "BOT_APP_ID",
     "bot.appLogin": "agenticfactorylabs-loop[bot]",
@@ -31,6 +32,7 @@
     "branching.soak.test": "5m",
     "branching.strategy": "branch-chain",
     "budgets.allowOnCoreRoutes": false,
+    "budgets.weekly.triage.credits": 100000,
     "capabilities.plan-archive.command": "plan-archive",
     "capabilities.plan-archive.skill": "plan-archive",
     "capabilities.plan-explore.command": "plan-explore",
@@ -62,6 +64,7 @@
     "crons.auditClose": "off",
     "crons.belt": "23 * * * *",
     "crons.cleanupArtifacts": "off",
+    "crons.learnRules": "23 4 * * 3",
     "crons.loopAudit": "37 2 * * 1",
     "crons.promote": "*/30 * * * *",
     "crons.syncStages": "off",
@@ -73,6 +76,8 @@
     "digest.enabled": true,
     "digest.notify": [],
     "docsAudit.everyDays": 1,
+    "dormancy.dormantRate.belt": "53 5 * * *",
+    "dormancy.enabled": true,
     "estimation.enabled": true,
     "estimation.labelPrefix": "sp-",
     "estimation.scale": [
@@ -90,6 +95,11 @@
     "evidence.startCommand": "pnpm run preview",
     "evidence.url": "http://127.0.0.1:4173/",
     "forge": "github",
+    "gate.baseTests.docsPaths": [
+      "docs/**",
+      "*.md"
+    ],
+    "gate.baseTests.enabled": true,
     "gate.mode": "fix",
     "gate.reach.highFiles": 0,
     "gate.reach.highLines": 0,
@@ -103,10 +113,13 @@
     "gate.reach.sensitivePaths": [],
     "gate.shadowHumanPullRequests": false,
     "hooks": "none",
+    "labels.approved": "approved",
+    "labels.awaitingApproval": "awaiting-approval",
     "labels.future": "future",
     "labels.hold": "hold",
     "labels.hotfix": "hotfix",
     "labels.implement": "implement",
+    "labels.learnedRuleProposal": "learned-rule-proposal",
     "labels.loopDefect": "loop-defect",
     "labels.loopHealth": "loop-health",
     "labels.mergeGate": "merge-gate",
@@ -125,6 +138,10 @@
     "labels.workstreamIndependent": "mode-independent",
     "labels.workstreamOrdered": "mode-ordered",
     "labels.workstreamWaiting": "workstream-waiting",
+    "learnedRules.enabled": true,
+    "learnedRules.minOccurrences": 3,
+    "learnedRules.path": ".agents/learned-rules.md",
+    "learnedRules.windowDays": 30,
     "limits.ciRerunWholeAfterHours": 6,
     "limits.ciReruns": 2,
     "limits.configRetryHours": 1,
@@ -146,7 +163,7 @@
     "llm.provider": "anthropic-compat",
     "llm.secret": "ANTHROPIC_API_KEY",
     "loopAudit.cooldownHours": 6,
-    "loopAudit.enabled": false,
+    "loopAudit.enabled": true,
     "loopAudit.maxOpenReports": 2,
     "loopAudit.maxRuns": 30,
     "loopAudit.recurAt": 3,
@@ -154,6 +171,8 @@
     "loopAudit.windowHours": 24,
     "memory.enabled": false,
     "name": "loop-chain",
+    "refine.readiness.threshold": 70,
+    "refine.requireApproval": true,
     "release.defaultBump": "minor",
     "release.versionSource": "git-tag",
     "release.viaPullRequest": false,
@@ -170,7 +189,36 @@
       "node-pnpm"
     ],
     "tracker.kind": "github-issues",
+    "triage.outsiders": "close",
     "version": 1,
+    "audit.architecture.layers": [
+      {
+        "mayImport": [
+          "domain",
+          "shared"
+        ],
+        "name": "web",
+        "paths": [
+          "src/web/**"
+        ]
+      },
+      {
+        "mayImport": [
+          "shared"
+        ],
+        "name": "domain",
+        "paths": [
+          "src/domain/**"
+        ]
+      },
+      {
+        "mayImport": [],
+        "name": "shared",
+        "paths": [
+          "src/shared/**"
+        ]
+      }
+    ],
     "projects": [
       {
         "build": "pnpm run build",
@@ -181,7 +229,8 @@
         "lintFix": "pnpm run lint --fix",
         "path": ".",
         "stack": "node-pnpm",
-        "test": "pnpm run test"
+        "test": "pnpm run test",
+        "testFile": "pnpm test {file}"
       }
     ],
     "protection.reviewers": [
@@ -243,6 +292,7 @@
     }
   },
   "source": {
+    "audit.architecture.moduleDepth": "repo",
     "audit.cronSlot": "repo",
     "bot.appIdSecret": "repo",
     "bot.appLogin": "repo",
@@ -263,6 +313,7 @@
     "branching.soak.test": "repo",
     "branching.strategy": "repo",
     "budgets.allowOnCoreRoutes": "engine",
+    "budgets.weekly.triage.credits": "repo",
     "capabilities.plan-archive.command": "engine",
     "capabilities.plan-archive.skill": "engine",
     "capabilities.plan-explore.command": "engine",
@@ -292,6 +343,7 @@
     "crons.auditClose": "repo",
     "crons.belt": "repo",
     "crons.cleanupArtifacts": "repo",
+    "crons.learnRules": "engine",
     "crons.loopAudit": "engine",
     "crons.promote": "engine",
     "crons.syncStages": "repo",
@@ -301,6 +353,8 @@
     "digest.enabled": "repo",
     "digest.notify": "engine",
     "docsAudit.everyDays": "repo",
+    "dormancy.dormantRate.belt": "repo",
+    "dormancy.enabled": "repo",
     "estimation.enabled": "repo",
     "estimation.labelPrefix": "repo",
     "estimation.scale": "repo",
@@ -310,6 +364,8 @@
     "evidence.startCommand": "repo",
     "evidence.url": "repo",
     "forge": "engine",
+    "gate.baseTests.docsPaths": "engine",
+    "gate.baseTests.enabled": "repo",
     "gate.mode": "engine",
     "gate.reach.highFiles": "engine",
     "gate.reach.highLines": "engine",
@@ -321,10 +377,13 @@
     "gate.reach.sensitivePaths": "engine",
     "gate.shadowHumanPullRequests": "engine",
     "hooks": "engine",
+    "labels.approved": "engine",
+    "labels.awaitingApproval": "engine",
     "labels.future": "engine",
     "labels.hold": "engine",
     "labels.hotfix": "engine",
     "labels.implement": "engine",
+    "labels.learnedRuleProposal": "engine",
     "labels.loopDefect": "engine",
     "labels.loopHealth": "engine",
     "labels.mergeGate": "engine",
@@ -343,6 +402,10 @@
     "labels.workstreamIndependent": "engine",
     "labels.workstreamOrdered": "engine",
     "labels.workstreamWaiting": "engine",
+    "learnedRules.enabled": "repo",
+    "learnedRules.minOccurrences": "engine",
+    "learnedRules.path": "engine",
+    "learnedRules.windowDays": "engine",
     "limits.ciRerunWholeAfterHours": "engine",
     "limits.ciReruns": "engine",
     "limits.configRetryHours": "repo",
@@ -364,7 +427,7 @@
     "llm.provider": "repo",
     "llm.secret": "repo",
     "loopAudit.cooldownHours": "engine",
-    "loopAudit.enabled": "engine",
+    "loopAudit.enabled": "repo",
     "loopAudit.maxOpenReports": "engine",
     "loopAudit.maxRuns": "engine",
     "loopAudit.recurAt": "engine",
@@ -372,6 +435,8 @@
     "loopAudit.windowHours": "engine",
     "memory.enabled": "repo",
     "name": "repo",
+    "refine.readiness.threshold": "repo",
+    "refine.requireApproval": "repo",
     "release.defaultBump": "engine",
     "release.versionSource": "repo",
     "release.viaPullRequest": "engine",
@@ -380,7 +445,9 @@
     "runners.slim": "repo",
     "stack": "repo",
     "tracker.kind": "engine",
+    "triage.outsiders": "engine",
     "version": "repo",
+    "audit.architecture.layers": "repo",
     "projects": "repo",
     "protection.reviewers": "repo",
     "prices": "engine"
@@ -394,6 +461,7 @@
   "packOf": {
     "projects[0].format": "node-pnpm",
     "projects[0].lint": "node-pnpm",
-    "projects[0].lintFix": "node-pnpm"
+    "projects[0].lintFix": "node-pnpm",
+    "projects[0].testFile": "node-pnpm"
   }
 }

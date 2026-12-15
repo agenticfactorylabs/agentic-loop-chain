@@ -1,5 +1,5 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/shared/runner-setup.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/shared/runner-setup.md. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 description: |
   The runner setup every worker needs, whatever its engine: the sandbox's Compose plugin, the
   runner preflight, ripgrep, and the optional memory and code-graph tools. Engine-specific

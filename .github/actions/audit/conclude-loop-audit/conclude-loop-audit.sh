@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/audit/conclude-loop-audit/conclude-loop-audit.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/audit/conclude-loop-audit/conclude-loop-audit.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The loop-health audit's conclusion (feature 015 FR-022, FR-023, contracts/loop-health.md
 # "Reports"). The agent filed at most two reports, each finding a `### ` section naming its

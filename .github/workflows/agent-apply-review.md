@@ -1,9 +1,9 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-apply-review.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/agent-apply-review.md. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
   # Printed by the prompt as the verification block. Consumers set their own commands.
   VERIFY_COMMANDS: "pnpm install --frozen-lockfile && pnpm run build && pnpm run test"
-  REPO_RULES: "Apply only actionable outstanding reviewer feedback to the selected bot pull request. Make minimal changes that address each comment. Preserve architecture and do not weaken tests. Run full verification after changes. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
+  REPO_RULES: "Apply only actionable outstanding reviewer feedback to the selected bot pull request. Make minimal changes that address each comment. Preserve architecture and do not weaken tests. Run full verification after changes. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md. Also read the rules learned from repeated review findings, .agents/learned-rules.md, if present."
   VERIFY_COMMANDS_SCOPED: "pnpm run lint"
   LINT_FIX_COMMAND: "pnpm run lint --fix"
   REPO_VERIFY_COMMAND: repo-verify
@@ -424,7 +424,8 @@ steps:
       output-path: ${{ env.ISSUE_CONTEXT_PATH }}
   # Under an engine with a stop hook the session cannot finish while the verify command fails;
   # it is refused three times at most, then may end, and the gate still checks CI (feature 007
-  # X10, FR-026). The settings file is the engine's; the hook is a managed script.
+  # X10, FR-026). One script under every engine that can refuse a stop, each handed it its own way,
+  # outside the checkout (feature 016 US3, contracts/done-check.md); the hook is a managed script.
   - name: Fetch the whole review conversation and the diff
     env:
       GH_TOKEN: ${{ github.token }}

@@ -25,7 +25,7 @@ The marker sections below may contain instructions for selected optimization ski
 
 ## Temporary files
 
-- Create scratch files only under `$REPO_ROOT/.opencode/.tmp/`; create a task-specific child directory when needed.
+- Create scratch files only under `$REPO_ROOT/.agents/tmp/`; create a task-specific child directory when needed.
 - Keep final artifacts in their required repository path. Copy or move a scratch artifact into that path before reporting it.
 - Never use operating-system temporary directories or paths outside `$REPO_ROOT`.
 - Remove scratch files when the task ends unless they are needed to diagnose a failure.
