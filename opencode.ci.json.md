@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/templates/opencode/opencode.ci.json. Profile digest: 2939925047d0. Update with `software-factory update --force --template opencode.ci.json`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/templates/opencode/opencode.ci.json. Profile digest: 533f501f068f. Update with `software-factory update --force --template opencode.ci.json`; consumer edits may be overwritten.
 
 # Ownership: opencode.ci.json
 
@@ -14,9 +14,11 @@ under. Everything in it that differs between adopters comes from the profile
 this repository declares in its profile, and is rewritten by
 `software-factory update`:
 
-- **Provider** `anthropic-compat`, OpenAI-compatible, reading its endpoint
-  from `OPENAI_BASE_URL` and its key from `OPENAI_API_KEY` at run time. Every
-  worker's agent job sets both, so the file works with no consumer wiring.
+- **Provider** `anthropic-compat`, reading its endpoint from
+  `ANTHROPIC_BASE_URL` and its key from `ANTHROPIC_API_KEY`
+  at run time: `OPENAI_*` for an OpenAI-compatible gateway, `ANTHROPIC_*` for one on
+  Anthropic's host. Every worker's agent job sets both, so the file works with no consumer
+  wiring.
 - **Model** `claude-sonnet-5`, the one model the profile names, registered
   with attachment support. A second model is a profile change, not an edit here.
 - **Agent** `ci-workflow-agent` in `primary` mode, with the output discipline

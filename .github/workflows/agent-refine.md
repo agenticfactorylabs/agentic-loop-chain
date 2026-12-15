@@ -1,7 +1,7 @@
 ---
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/agent-refine.md. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/agent-refine.md. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 env:
-  REPO_RULES: "Refine only the selected issue into a grounded, implementation-ready user story. Read repository documentation for domain context. Write acceptance criteria that match existing patterns. Do not implement code. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md."
+  REPO_RULES: "Refine only the selected issue into a grounded, implementation-ready user story. Read repository documentation for domain context. Write acceptance criteria that match existing patterns. Do not implement code. Install dependencies with 'pnpm install --frozen-lockfile'. Run 'pnpm run format' over the files you change before verifying. Run the repository's scripts and tools through 'pnpm'. Before any non-trivial change, read: AGENTS.md, ARCHITECTURE.md. Also read the rules learned from repeated review findings, .agents/learned-rules.md, if present."
   PLAN_EXPLORE_SKILL: plan-explore
   PLAN_STORY_SKILL: plan-story
   PLAN_STORY_COMMAND: plan-story
@@ -13,6 +13,12 @@ env:
   IMPLEMENT_LABEL: implement
   FUTURE_LABEL: future
   REVIEW_LABEL: review
+  AWAITING_APPROVAL_LABEL: awaiting-approval
+  APPROVED_LABEL: approved
+  # Readiness and approval (feature 016 FR-002, FR-004). With no threshold the score is recorded on
+  # the issue and not enforced; with approval off a ready issue goes straight to implement.
+  READINESS_THRESHOLD: "70"
+  REQUIRE_APPROVAL: "true"
   REFINE_MARKER: "<!-- agent-refine -->"
   INITIAL_MODE: first
   RESPONSE_MODE: rerefine
@@ -153,6 +159,7 @@ jobs:
     outputs:
       valid: ${{ steps.validate.outputs.valid }}
       outcome: ${{ steps.validate.outputs.outcome }}
+      readiness-json: ${{ steps.validate.outputs.readiness-json }}
     steps:
       - name: Checkout workflow actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -202,8 +209,26 @@ jobs:
       # No apply-agent-output here. safe_outputs already creates the split children, links
       # them as sub-issues of the parent and rewrites the parent body; running the action too
       # filed a second unlinked, unlabelled copy of every child.
+      # Where a refined story or a planned ticket goes is decided here, not by the agent: the
+      # workflow adds up the agent's readiness parts, and the profile's threshold and approval
+      # switch decide (feature 016 FR-002 to FR-004). The readiness marker goes on the issue body.
+      - name: Decide readiness
+        id: readiness
+        if: needs.validate_output.outputs.outcome == 'complete' || needs.validate_output.outputs.outcome == 'workstream'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue-number }}
+          OUTCOME: ${{ needs.validate_output.outputs.outcome }}
+          READINESS_JSON: ${{ needs.validate_output.outputs.readiness-json }}
+          READINESS_THRESHOLD: ${{ env.READINESS_THRESHOLD }}
+          REQUIRE_APPROVAL: ${{ env.REQUIRE_APPROVAL }}
+          IMPLEMENT_LABEL: ${{ env.IMPLEMENT_LABEL }}
+          REFINE_LABEL: ${{ env.REFINE_LABEL }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+        run: bash ./.github/actions/refine/decide-readiness/decide-readiness.sh
       - name: Apply complete refinement labels
-        if: needs.validate_output.outputs.outcome == 'complete'
+        if: needs.validate_output.outputs.outcome == 'complete' && steps.readiness.outputs.decision == 'implement'
         uses: ./.github/actions/forge/add-issue-labels
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -212,7 +237,7 @@ jobs:
             ${{ env.REFINED_LABEL }}
             ${{ env.IMPLEMENT_LABEL }}
       - name: Clear complete refinement labels
-        if: needs.validate_output.outputs.outcome == 'complete'
+        if: needs.validate_output.outputs.outcome == 'complete' && steps.readiness.outputs.decision != 'held'
         uses: ./.github/actions/forge/remove-issue-labels
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -221,6 +246,53 @@ jobs:
             ${{ env.REFINE_LABEL }}
             ${{ env.WORKING_LABEL }}
             ${{ env.REVIEW_LABEL }}
+      # Below the threshold the issue goes to a person with the shortfall, never to implement. A
+      # person's own implement label is never removed; the bot's from an earlier refine is.
+      - name: Hold an issue below the readiness threshold
+        if: steps.readiness.outputs.decision == 'held'
+        uses: ./.github/actions/forge/add-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: |-
+            ${{ env.REFINED_LABEL }}
+            ${{ env.REVIEW_LABEL }}
+      - name: Clear a held issue's labels
+        if: steps.readiness.outputs.decision == 'held'
+        uses: ./.github/actions/forge/remove-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: |-
+            ${{ env.REFINE_LABEL }}
+            ${{ env.WORKING_LABEL }}
+            ${{ steps.readiness.outputs.remove_implement == 'true' && env.IMPLEMENT_LABEL || '' }}
+      - name: Say why the issue is held
+        if: steps.readiness.outputs.decision == 'held'
+        uses: ./.github/actions/forge/create-issue-comment
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          body: ${{ steps.readiness.outputs.comment }}
+      # Approval on (feature 016 FR-004): a ready plan waits for a person with write access, who
+      # adds the approved label; the router's approval branch then moves it to implement.
+      - name: Ask a person to approve the plan
+        if: steps.readiness.outputs.decision == 'approval'
+        uses: ./.github/actions/forge/add-issue-labels
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          labels: |-
+            ${{ env.REFINED_LABEL }}
+            ${{ env.AWAITING_APPROVAL_LABEL }}
+      - name: Say the plan waits for approval
+        if: steps.readiness.outputs.decision == 'approval'
+        uses: ./.github/actions/forge/create-issue-comment
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ inputs.issue-number }}
+          body: |
+            This issue is refined and waiting for approval by a person with write access to this repository. Add `${{ env.APPROVED_LABEL }}` to start implementation, or add `${{ env.REFINE_LABEL }}` to ask for changes. Editing the issue's description withdraws the plan from approval, and it is refined again.
       # A split parent is refined but never implemented: its children carry the work. It stays
       # open as their tracker, so a person can see at a glance what is left.
       - name: Mark the parent of a split
@@ -292,7 +364,7 @@ jobs:
         uses: ./.github/actions/outcome/record-outcome
         with:
           outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || job.status == 'success' && 'acted' || 'failed' }}
-          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || job.status == 'success' && 'acted' || 'invalid-input' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || job.status == 'success' && (steps.readiness.outputs.decision == 'held' && 'readiness-held' || steps.readiness.outputs.decision == 'approval' && 'awaiting-approval' || 'acted') || 'invalid-input' }}
           route: refine
           subject: ${{ format('#{0}', inputs.issue-number) }}
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || job.status == 'success' && 'The issue was refined and its labels moved on.' || 'The refine conclusion did not finish; the step log says where it stopped.' }}"
@@ -776,8 +848,24 @@ timeout-minutes: 40
     then exactly one of these messages, based only on the `labels` array in the supplied issue
     context:
 
-    - If the array includes the exact label `${{ env.FUTURE_LABEL }}`: `Refinement complete. The ${{ env.IMPLEMENT_LABEL }} label has been added. Implementation is paused until the ${{ env.FUTURE_LABEL }} label is removed.`
-    - Otherwise: `Refinement complete. The ${{ env.IMPLEMENT_LABEL }} label has been added and the implement workflow will start shortly.`
+    - If the array includes the exact label `${{ env.FUTURE_LABEL }}`: `Refinement complete. Implementation is paused until the ${{ env.FUTURE_LABEL }} label is removed.`
+    - Otherwise: `Refinement complete. The workflow decides the next step from the readiness record below.`
+
+    End that comment with your readiness record, described below.
+
+    **The readiness record.** A complete story and a workstream plan each end their comment with
+    exactly one fenced block whose info string is `readiness`, holding one line of JSON:
+    `{"parts":[{"name":"problem","score":25,"reason":"..."},{"name":"criteria","score":15,"reason":"..."},{"name":"scope","score":20,"reason":"..."},{"name":"information","score":25,"reason":"..."}]}`.
+    Score each of these four parts from 0 to 25, with a one-line reason, for the issue as you
+    leave it:
+
+    - `problem`: the issue states the problem or need, and who has it.
+    - `criteria`: every acceptance criterion can be checked by a test or by a named check after release.
+    - `scope`: what is in scope and out of scope is clear, and the work fits one pull request or is split.
+    - `information`: everything needed is in the issue, or is moved under `## Checked after release`.
+
+    Do not give a total. The workflow adds the parts up and decides what happens next, so score
+    what the issue says, not what would let it through.
 
     **The story was split.** You estimated ${{ env.SPLIT_THRESHOLD }} or more, or the issue was over
     its size limit, and found real seams. Call `create_issue` once per child, then `update_issue` on the parent

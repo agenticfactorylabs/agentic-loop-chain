@@ -1,0 +1,56 @@
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/gate/base-tests/action.yml. Profile digest: 533f501f068f. Update with software-factory update --force; consumer edits may be overwritten.
+name: Run new tests on the base
+description: >
+  Run each test file a bot pull request adds or changes on the base branch without the change's
+  other files (feature 016 US2). A test that passes there does not test the change. The packs'
+  setup steps and the selection run before this, in the gate's job.
+inputs:
+  workdir:
+    description: A checkout of the head with history and no kept credential.
+    required: true
+  base:
+    description: The base branch.
+    required: true
+  head-sha:
+    description: The head the gate assesses.
+    required: true
+  selected:
+    description: select-tests.sh's JSON list of { file, project }.
+    required: true
+  projects:
+    description: JSON list of { path, install?, testFile? }, projected from the profile.
+    required: true
+  timeout:
+    description: Seconds one test file may run.
+    required: false
+    default: '600'
+outputs:
+  result:
+    description: proved, passes-on-base or undecided.
+    value: ${{ steps.run.outputs.result }}
+  tests:
+    description: One line per file, with how it ran on the base.
+    value: ${{ steps.run.outputs.tests }}
+  passing:
+    description: The files that passed on the base, one per line.
+    value: ${{ steps.run.outputs.passing }}
+  base:
+    description: The base commit the files ran on.
+    value: ${{ steps.run.outputs.base }}
+  message:
+    description: One sentence saying what the check found.
+    value: ${{ steps.run.outputs.message }}
+runs:
+  using: composite
+  steps:
+    - name: Run each test file on the base
+      id: run
+      shell: bash
+      env:
+        WORKDIR: ${{ inputs.workdir }}
+        BASE: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        SELECTED: ${{ inputs.selected }}
+        BASE_TEST_PROJECTS: ${{ inputs.projects }}
+        TEST_TIMEOUT: ${{ inputs.timeout }}
+      run: bash "${{ github.action_path }}/run-base-tests.sh"

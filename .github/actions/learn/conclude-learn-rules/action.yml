@@ -1,0 +1,50 @@
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/learn/conclude-learn-rules/action.yml. Profile digest: 533f501f068f. Update with software-factory update --force; consumer edits may be overwritten.
+name: Propose the learned rules
+description: |
+  Checks the repeated-findings agent's rules against the collector's groups and proposes each by
+  pull request, which a person must merge (feature 016 FR-024, FR-025).
+inputs:
+  token:
+    description: The App's token, which creates the branch, the commit and the pull request.
+    required: true
+  groups-file:
+    description: The collector's groups, read again in this job.
+    required: true
+  output-file:
+    description: The agent's output (agent_output.json).
+    required: false
+    default: ""
+  learned-rules-path:
+    description: The learned-rules document.
+    required: true
+  proposal-label:
+    description: The label every proposal carries.
+    required: true
+outputs:
+  outcome:
+    value: ${{ steps.conclude.outputs.outcome }}
+    description: The outcome line's outcome.
+  reason:
+    value: ${{ steps.conclude.outputs.reason }}
+    description: The outcome line's reason.
+  proposed:
+    value: ${{ steps.conclude.outputs.proposed }}
+    description: How many pull requests were opened.
+  detail:
+    value: ${{ steps.conclude.outputs.detail }}
+    description: One sentence for the outcome line.
+runs:
+  using: composite
+  steps:
+    - name: Propose each rule
+      id: conclude
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        GROUPS_FILE: ${{ inputs.groups-file }}
+        OUTPUT_FILE: ${{ inputs.output-file }}
+        LEARNED_RULES_PATH: ${{ inputs.learned-rules-path }}
+        PROPOSAL_LABEL: ${{ inputs.proposal-label }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: bash "${GITHUB_ACTION_PATH}/conclude-learn-rules.sh"

@@ -1,0 +1,33 @@
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/forge/close-issue/action.yml. Profile digest: 533f501f068f. Update with software-factory update --force; consumer edits may be overwritten.
+name: Close issue
+description: >
+  Post one comment on an open issue and close it as not planned, with the token it is given. An
+  issue already closed is left as it is, so a repeated event writes nothing twice.
+inputs:
+  token:
+    description: >
+      The token that writes the comment and the close. The router passes the plain workflow token,
+      whose writes start no workflow (feature 016 FR-007).
+    required: true
+  issue-number:
+    description: The issue to close.
+    required: true
+  body:
+    description: The complete Markdown comment posted before the close.
+    required: true
+outputs:
+  closed:
+    description: "`true` when this step closed the issue, `false` when it was already closed."
+    value: ${{ steps.close.outputs.closed }}
+runs:
+  using: composite
+  steps:
+    - name: Comment and close
+      id: close
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        BODY: ${{ inputs.body }}
+      run: bash "${GITHUB_ACTION_PATH}/close-issue.sh"

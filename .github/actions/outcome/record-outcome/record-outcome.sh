@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/outcome/record-outcome/record-outcome.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/outcome/record-outcome/record-outcome.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # One line per job saying what happened and why (FR-058).
 #
@@ -19,6 +19,14 @@
 set -euo pipefail
 
 readonly OUTCOMES=(acted no-action handed-to-human failed)
+
+# A note is a second fact about the run that does not change its outcome or reason, written as
+# `note=<word>` after them, from its own closed set.
+readonly NOTES=(
+  # The done check stopped refusing the agent's stop at its limit, so the agent finished with its
+  # verify command failing (feature 016 FR-020).
+  stop-check-gave-up
+)
 
 readonly REASONS=(
   # A change advanced, or a job did the thing it exists to do.
@@ -108,6 +116,9 @@ readonly REASONS=(
   # A reviewer asked for changes on the pull request; apply-review answers it, not the gate
   # (T246). Missing from this list until 20/11/2026, so the gate's step failed on first use.
   changes-requested
+  # A test the change adds or changes passes on the base without it, so it does not test the
+  # change; the gate asks apply-review for one that does (feature 016 FR-013).
+  base-test-passes
   # The implementing worker asked the kit for the whole change and the kit declined:
   # refused before it wrote anything, or failed its own gates after. Its reason token
   # is its own vocabulary and belongs in the detail sentence, not in this set -- what
@@ -154,6 +165,8 @@ readonly REASONS=(
   # The loop-health audit's trigger: no condition held, inside the cooldown, too many reports
   # open, or the collector could not read all its facts.
   loop-audit-not-warranted
+  learned-rule-proposed
+  learned-rules-nothing-due
   loop-audit-cooling
   loop-audit-backpressure
   loop-health-incomplete
@@ -162,6 +175,17 @@ readonly REASONS=(
   woken
   quiet
   dormant
+  # Feature 016 (readiness before work). An outsider's issue was closed on opening; refine held an
+  # issue below the readiness threshold for a person; a refined issue waits for a person's
+  # approval; the approval was accepted, refused (the bot's, or a reader's), or withdrawn by an
+  # edit or a person's refine label.
+  outsider-closed
+  outsider-close-failed
+  readiness-held
+  awaiting-approval
+  approval-accepted
+  approval-refused
+  approval-withdrawn
 )
 
 in_list() {
@@ -181,6 +205,7 @@ in_list() {
 ROUTE="${ROUTE:--}"
 SUBJECT="${SUBJECT:--}"
 DETAIL="${DETAIL:-}"
+NOTE="${NOTE:-}"
 
 if ! in_list "$OUTCOME" "${OUTCOMES[@]}"; then
   echo "::error::record-outcome: '${OUTCOME}' is not an outcome. One of: ${OUTCOMES[*]}." >&2
@@ -192,7 +217,12 @@ if ! in_list "$REASON" "${REASONS[@]}"; then
   exit 1
 fi
 
-line="outcome=${OUTCOME} route=${ROUTE} subject=${SUBJECT} reason=${REASON}"
+if [ -n "$NOTE" ] && ! in_list "$NOTE" "${NOTES[@]}"; then
+  echo "::error::record-outcome: '${NOTE}' is not a note. One of: ${NOTES[*]}." >&2
+  exit 1
+fi
+
+line="outcome=${OUTCOME} route=${ROUTE} subject=${SUBJECT} reason=${REASON}${NOTE:+ note=${NOTE}}"
 
 {
   echo "${line}"

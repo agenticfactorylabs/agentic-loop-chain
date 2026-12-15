@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/implement/verify-on-stop/verify-on-stop.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/implement/verify-on-stop/verify-on-stop.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The agent session's stop hook (feature 007 X10, FR-026): the session cannot finish while the
 # repository's verify command fails.
@@ -13,10 +13,19 @@
 # Reads the command a pre-agent step wrote to VERIFY_ON_STOP_FILE (default
 # /tmp/gh-aw/agent/verify-command). No file, or an empty one, means nothing to check. Several
 # projects arrive as `Label: chain | Label: chain` (FR-010) and each chain runs on its own.
+#
+# One script for every engine whose stop can be refused (feature 016 US3, contracts/done-check.md).
+# VERIFY_ON_STOP_FORMAT says how this engine reads a refusal:
+#   exit (default; Claude Code, Codex, Gemini)  refuse: exit 2, the message on stderr
+#   json (Copilot)                              refuse: exit 0, {"decision":"block","reason":...}
+#                                               on stdout; allow: exit 0 and print nothing
+# When it stops refusing because the limit is reached it writes <file>.gave-up, holding the count,
+# so the run's conclusion can say the agent finished with its verify still failing (FR-020).
 set -uo pipefail
 
 command_file="${VERIFY_ON_STOP_FILE:-/tmp/gh-aw/agent/verify-command}"
 limit="${VERIFY_ON_STOP_LIMIT:-3}"
+format="${VERIFY_ON_STOP_FORMAT:-exit}"
 [ -s "$command_file" ] || exit 0
 verify="$(cat "$command_file")"
 [ -n "${verify//[[:space:]]/}" ] || exit 0
@@ -25,6 +34,7 @@ count_file="${command_file}.refusals"
 refusals="$(cat "$count_file" 2>/dev/null || echo 0)"
 if [ "$refusals" -ge "$limit" ]; then
   echo "verify-on-stop: refused ${refusals} times already; letting the session end." >&2
+  echo "$refusals" >"${command_file}.gave-up"
   exit 0
 fi
 
@@ -46,13 +56,18 @@ done
 
 if [ "$status" -ne 0 ]; then
   echo $((refusals + 1)) >"$count_file"
-  {
+  message="$(
     echo "The repository's verify command fails, so this session cannot finish yet. Fix the cause and"
     echo "finish again. Do not weaken a test, lower a threshold or skip a check to make it pass."
     echo "--- last lines of the output ---"
     tail -n 60 "$out"
-  } >&2
+  )"
   rm -f "$out"
+  if [ "$format" = json ]; then
+    jq -cn --arg reason "$message" '{decision: "block", reason: $reason}'
+    exit 0
+  fi
+  printf '%s\n' "$message" >&2
   exit 2
 fi
 rm -f "$out"
