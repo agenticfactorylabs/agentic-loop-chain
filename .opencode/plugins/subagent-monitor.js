@@ -61,22 +61,29 @@ export const SubagentMonitor = async ({ directory, client }) => {
 
   // Debounced persist: coalesce rapid writes when multiple subagents spawn
   // in the same microtask batch (e.g. a wave of 5 task() calls).
+  // Writes run one after another (05/12/2026): two in flight shared the .tmp file, and on a
+  // slow disk an older write renamed last left a finished subagent recorded as running.
   let _persistScheduled = false
+  let _lastWrite = Promise.resolve()
   async function persist() {
     if (_persistScheduled) return
     _persistScheduled = true
-    queueMicrotask(async () => {
+    queueMicrotask(() => {
       _persistScheduled = false
-      state.updatedAt = new Date().toISOString()
-      try {
-        await fs.mkdir(path.dirname(statePath), { recursive: true })
-        const tmpPath = `${statePath}.tmp`
-        await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf-8")
-        await fs.rename(tmpPath, statePath)
-      } catch {
-        // best-effort
-      }
+      _lastWrite = _lastWrite.then(write)
     })
+  }
+
+  async function write() {
+    state.updatedAt = new Date().toISOString()
+    try {
+      await fs.mkdir(path.dirname(statePath), { recursive: true })
+      const tmpPath = `${statePath}.tmp`
+      await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf-8")
+      await fs.rename(tmpPath, statePath)
+    } catch {
+      // best-effort
+    }
   }
 
   function sessionInfo(props) {

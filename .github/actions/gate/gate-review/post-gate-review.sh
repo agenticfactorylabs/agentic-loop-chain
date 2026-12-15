@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/gate-review/post-gate-review.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/gate/gate-review/post-gate-review.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The merge gate's change request under `gate.mode: review` (feature 007 X08, FR-024): its
 # severity-ranked findings as a pull-request review that requests changes, submitted with the
@@ -10,7 +10,8 @@
 #
 # Inputs: REPO, PR, GH_TOKEN (the App's), OUTPUT_FILE, COMMENT_TARGET, GATE_REVIEW_MARKER, ROUND,
 # MAX_ROUNDS, RUN_URL, CONFLICT and BASE (a conflict with the base is always asked for, whether or
-# not the agent listed it: incident I-89). Fails when the forge refuses the review, so the caller can hand the pull
+# not the agent listed it: incident I-89), BASE_TESTS_PASSING and BASE_TESTS_BASE (the tests that
+# pass on the base without the change, one blocker each: feature 016 FR-013), GATE_MODE. Fails when the forge refuses the review, so the caller can hand the pull
 # request to a person instead.
 #
 # A pull request the App opened itself is one the forge will not let it request changes on ("Can
@@ -40,10 +41,21 @@ findings="$(printf '%s\n' "$body" | { grep -v -e '<!-- agent-merge-gate' || true
 file="$(mktemp)"
 {
   echo "$marker"
-  echo "**Merge gate review, round ${ROUND:-1} of ${MAX_ROUNDS:-?}.** The gate does not push in this repository: it asks for what the change needs, apply-review makes it, and the gate reviews again when CI has run. Every blocker and major finding below must be addressed; the minor ones are listed for whoever wants them."
+  if [ "${GATE_MODE:-review}" = review ]; then
+    echo "**Merge gate review, round ${ROUND:-1} of ${MAX_ROUNDS:-?}.** The gate does not push in this repository: it asks for what the change needs, apply-review makes it, and the gate reviews again when CI has run. Every blocker and major finding below must be addressed; the minor ones are listed for whoever wants them."
+  else
+    echo "**Merge gate review, round ${ROUND:-1} of ${MAX_ROUNDS:-?}.** A test this change adds or changes passes on the base without it, so it does not test the change. apply-review makes the change and the gate reviews again when CI has run. Every blocker and major finding below must be addressed; the minor ones are listed for whoever wants them."
+  fi
   echo
   if [ "${CONFLICT:-false}" = true ]; then
     echo "- [blocker] This pull request conflicts with its base \`${BASE:-the base branch}\` -- merge \`origin/${BASE:-<base>}\` into the branch (never rebase), resolve every conflict deliberately, and run the verification commands."
+    echo
+  fi
+  if [ -n "${BASE_TESTS_PASSING:-}" ]; then
+    while IFS= read -r passing; do
+      [ -n "$passing" ] || continue
+      echo "- [blocker] \`$passing\` -- passes on the base \`${BASE_TESTS_BASE:0:12}\` without this change, so it does not test it. Make it fail without the change and pass with it."
+    done <<<"$BASE_TESTS_PASSING"
     echo
   fi
   printf '%s\n' "$findings"

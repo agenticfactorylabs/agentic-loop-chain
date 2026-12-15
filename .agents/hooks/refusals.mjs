@@ -89,8 +89,10 @@ const GIT_REFUSALS = [
 // Writing somewhere outside the repository, where nothing after this step can find it.
 // `/tmp/gh-aw/` is the agent workflow runtime's own directory, which its prompts name.
 const SHELL_WRITE = /(>>?|\btee\b|\bcp\b|\bmv\b|\bmkdir\b|\btouch\b|\bdd\b|\bmktemp\b|\bOut-File\b|\bSet-Content\b|\bNew-Item\b)/
-const OUTSIDE_SCRATCH = /(\/tmp\/(?!gh-aw\/)|\/var\/tmp\/|\$TMPDIR|\$\{TMPDIR|\$TEMP\b|\$env:TEMP|%TEMP%|\bmktemp\b)/
-const SCRATCH_FIX = "Write scratch files under `.opencode/.tmp/` in the repository."
+// `/tmp/` counts only where a path starts with it: `.agents/tmp/`, the repository's own scratch
+// directory, contains `/tmp/` too (05/12/2026).
+const OUTSIDE_SCRATCH = /((?:^|[\s"'=(<>|;&:])\/tmp\/(?!gh-aw\/)|(?:^|[\s"'=(<>|;&:])\/var\/tmp\/|\$TMPDIR|\$\{TMPDIR|\$TEMP\b|\$env:TEMP|%TEMP%|\bmktemp\b)/
+const SCRATCH_FIX = "Write scratch files under `.agents/tmp/` in the repository."
 
 function stripQuoted(text) {
   return text.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')

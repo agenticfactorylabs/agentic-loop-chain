@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/gate-review/decide-review-outcome.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/gate/gate-review/decide-review-outcome.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # The merge gate's verdict under `gate.mode: review` (feature 007 X08, FR-024), from what the
 # agent wrote and the rules the workflow owns.
@@ -29,16 +29,21 @@
 #     review is a request for changes (watch log 14/12/2026, Software Factory Manager #1215: one
 #     major, a missing test, scored Tests and Confidence ⚠️ and went to a person). An assessment
 #     table that cannot be read leaves the agent's \`review\` alone.
+#   - A test the change adds or changes that passes on the base without it does not test the
+#     change (feature 016 FR-013, BASE_TESTS=passes-on-base): an approval or a merge is a request
+#     for changes, under either gate mode, and a request for changes needs no other finding.
+#     A `review` stays a person's: the agent may have flagged something only a person judges.
 #   - A promotion is not changed by apply-review: it carries changes that each passed the gate,
 #     and a request for changes on it goes to a person instead.
 #   - The rounds are capped. Each change request the gate has already made on this pull request
 #     is one round; at the cap the request goes to a person rather than round again.
 #
 # Inputs: OUTCOME (the validator's), VALID, OUTPUT_FILE, COMMENT_TARGET, PR, PROMOTION,
-# MAX_ROUNDS, GATE_REVIEW_MARKER, REPO, GH_TOKEN, HAS_CONFLICTS.
+# MAX_ROUNDS, GATE_REVIEW_MARKER, REPO, GH_TOKEN, HAS_CONFLICTS, BASE_TESTS (the base check's result).
 # Outputs: outcome, valid, blockers, majors, minors, round (the one a change request would be),
 # why (a sentence when the rule changed the agent's verdict), conflict (the change request must
-# ask for the base to be merged in).
+# ask for the base to be merged in), base_tests (the change request must ask for tests that test
+# the change).
 
 set -euo pipefail
 
@@ -49,6 +54,8 @@ max_rounds="${MAX_ROUNDS:-5}"
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 outcome="${OUTCOME:-invalid}"
 why=""
+base_passes=false
+[ "${BASE_TESTS:-}" = passes-on-base ] && base_passes=true
 
 body=""
 if [ -n "${OUTPUT_FILE:-}" ] && [ -f "$OUTPUT_FILE" ]; then
@@ -81,6 +88,9 @@ case "$outcome" in
     if [ "${HAS_CONFLICTS:-false}" = true ]; then
       why="The agent said ${outcome}, but the pull request conflicts with its base, so the forge would refuse the merge; resolving the conflict is a change."
       outcome=changes
+    elif [ "$base_passes" = true ]; then
+      why="The agent said ${outcome}, but a test this change adds or changes passes on the base without it, so it does not test the change; a test that does is a change."
+      outcome=changes
     elif [ "$serious" -gt 0 ]; then
       why="The agent said ${outcome} and listed ${blockers} blocker(s) and ${majors} major finding(s); those request changes."
       outcome=changes
@@ -96,7 +106,7 @@ case "$outcome" in
     fi
     ;;
   changes)
-    if [ "$serious" -eq 0 ] && [ "${HAS_CONFLICTS:-false}" != true ]; then
+    if [ "$serious" -eq 0 ] && [ "${HAS_CONFLICTS:-false}" != true ] && [ "$base_passes" != true ]; then
       why="The agent asked for changes and listed no blocker or major finding, so there is nothing to ask for."
       outcome=invalid
     fi
@@ -128,5 +138,6 @@ fi
   echo "round=${round}"
   echo "why=${why}"
   echo "conflict=$([ "$outcome" = changes ] && [ "${HAS_CONFLICTS:-false}" = true ] && echo true || echo false)"
+  echo "base_tests=$([ "$outcome" = changes ] && [ "$base_passes" = true ] && echo true || echo false)"
 } >>"$out"
 echo "Review mode: ${outcome} (${blockers} blocker, ${majors} major, ${minors} minor)${why:+. $why}"

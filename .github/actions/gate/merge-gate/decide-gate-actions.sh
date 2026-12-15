@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/actions/gate/merge-gate/decide-gate-actions.sh. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/actions/gate/merge-gate/decide-gate-actions.sh. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 #
 # What the merge gate's conclude job does with a verdict, decided in one place (FR-175).
 #
@@ -19,6 +19,8 @@
 #   AUTO_MERGE       `true` when this base merges unattended (the subject job's policy)
 #   PROMOTION        `true` for a promotion pull request, which carries no single issue
 #   GATE_MODE        fix or review (feature 007 X08)
+#   BASE_TESTS       the base check's result (feature 016 US2); `passes-on-base` makes a change
+#                    request in fix mode too, because only that check makes one there
 #   MERGE_METHOD     squash, merge or rebase
 #   REQUEST_OUTCOME  the outcome of the step that requests changes as a review
 #   MERGEABLE        `true` when the forge will take the merge as it stands
@@ -44,7 +46,7 @@ decide_gate_actions() {
   local method="${MERGE_METHOD:-}" request="${REQUEST_OUTCOME:-}" mergeable="${MERGEABLE:-}"
   local deferrable="${DEFERRABLE:-}" armed="${ARMED:-}" merged="${MERGE_OUTCOME:-}"
   local applied="${APPLY_OUTCOME:-}" held="${WORKSTREAM_HELD:-}"
-  local conflict="${CONFLICT:-}" returned="${RETURNED:-}"
+  local conflict="${CONFLICT:-}" returned="${RETURNED:-}" base_tests="${BASE_TESTS:-}"
 
   # The verdict is `merge` and this base merges without a person: everything on the way to a
   # merge asks this first (FR-035).
@@ -59,6 +61,7 @@ decide_gate_actions() {
   # Review mode: the findings become a change request apply-review answers (FR-024).
   request_review=false
   [ "$mode" = review ] && [ "$outcome" = changes ] && request_review=true
+  [ "$base_tests" = passes-on-base ] && [ "$outcome" = changes ] && request_review=true
   release_for_apply_review=false
   [ "$issue" = true ] && [ "$outcome" = changes ] && release_for_apply_review=true
   hand_refused_review=false
@@ -155,6 +158,9 @@ decide_gate_actions() {
   elif [ "$refused_review" = true ]; then
     record_reason="review-requested"
     record_detail='The gate asked for changes and the forge refused its review, so a person has the change.'
+  elif [ "$outcome" = changes ] && [ "$base_tests" = passes-on-base ]; then
+    record_reason="base-test-passes"
+    record_detail='A test this change adds or changes passes on the base without it, so it does not test the change; the gate asked for one that does, apply-review makes it and the gate reviews again.'
   elif [ "$outcome" = changes ]; then
     record_reason="changes-requested"
     record_detail='The gate requested changes as a review; apply-review makes them and the gate reviews again.'

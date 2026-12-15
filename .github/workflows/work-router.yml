@@ -1,4 +1,4 @@
-# Managed by @agenticfactorylabs/loop@0.5.1. Source: payload/workflows/work-router.yml. Profile digest: 2939925047d0. Update with `software-factory update --force`; consumer edits may be overwritten.
+# Managed by @software-factory-dev/loop@0.5.1. Source: payload/workflows/work-router.yml. Profile digest: 533f501f068f. Update with `software-factory update --force`; consumer edits may be overwritten.
 name: "All Work Router"
 
 # Owns every repository automation trigger. Classifies each event into exactly one route,
@@ -34,6 +34,7 @@ run-name: >-
   && github.event.label.name == 'refine'
   && endsWith(github.actor, '[bot]')
   && format('Working (Refine): {0} (#{1})', github.event.issue.title, github.event.issue.number)
+  || github.event_name == 'issues' && github.event.action == 'edited' && format('Issue edited: #{0} by {1}', github.event.issue.number, github.actor)
   || github.event_name == 'issues'
   && format('{0} label on #{1} by {2}', github.event.label.name, github.event.issue.number, github.actor)
   || github.event_name == 'issue_comment'
@@ -69,7 +70,12 @@ run-name: >-
 
 on:
   issues:
-    types: [opened, labeled]
+    # `edited` only with plan approval on (feature 016 FR-006): a person's edit of a plan waiting for
+    # approval withdraws it. Every other edit classifies as no work and starts no agent.
+    types:
+      - opened
+      - labeled
+      - edited
   issue_comment:
     types: [created]
   pull_request_review_comment:
@@ -127,7 +133,12 @@ on:
     # nothing answers to. Silencing used to be a hand edit that every reinstall undid without
     # saying so (FR-081).
     - cron: "23 * * * *"
+    - cron: "53 5 * * *"
     - cron: "*/30 * * * *" # promotion; the line goes where there is nowhere to promote into (FR-031)
+    # The loop-health audit's weekly backstop (feature 015 FR-022); the belt starts it otherwise.
+    - cron: "37 2 * * 1"
+    # The repeated-findings pass (feature 016 FR-022); installed only with learnedRules.enabled.
+    - cron: "23 4 * * 3"
 
   workflow_dispatch:
     inputs:
@@ -155,6 +166,10 @@ on:
           - ci-break
           # The documentation audit (feature 009 FR-028); the belt starts it when due.
           - docs-audit
+          # The loop-health audit (feature 015 FR-019); the belt starts it when its history warrants.
+          - loop-audit
+          # The repeated-findings pass (feature 016 FR-022), weekly or by hand.
+          - learn-rules
       issue-number:
         description: "Issue number (required for refine / implement / triage)"
         required: false
@@ -343,6 +358,118 @@ jobs:
           subject: "#${{ github.event.issue.number }}"
           detail: "${{ steps.check.outputs.authorized == 'true' && format('{0} may start work on this repository; the bot claimed the issue.', github.actor) || format('{0} may not start work on this repository, so the issue was not claimed.', github.actor) }}"
 
+  approve-plan:
+    # Plan approval (feature 016 FR-004, FR-005), installed only when refine.requireApproval is on.
+    # `approved` on a plan waiting for approval: a person with write access moves it to implement;
+    # anyone else's, or the bot's, is taken off again with a comment. The bot's own label is never
+    # an approval, so the job runs for every actor and decides inside.
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'labeled' &&
+      github.event.label.name == 'approved' &&
+      contains(github.event.issue.labels.*.name, 'awaiting-approval')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: approval-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Accept or refuse the approval
+        id: decide
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          MODE: approve
+          ACTOR: ${{ github.actor }}
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          ISSUE_LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          AWAITING_LABEL: "awaiting-approval"
+          APPROVED_LABEL: "approved"
+          IMPLEMENT_LABEL: "implement"
+          REFINE_LABEL: "refine"
+          WORKING_LABEL: "bot-working"
+        run: bash ./.github/actions/router/decide-approval/decide-approval.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.decide.outputs.reason == 'approval-accepted' && 'acted' || steps.decide.outputs.reason == 'approval-refused' && 'acted' || 'failed' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.decide.outputs.reason || 'invalid-input' }}
+          subject: "#${{ github.event.issue.number }}"
+          detail: "${{ steps.decide.outputs.detail || 'The approval could not be decided; the step log says where it stopped.' }}"
+
+  withdraw-approval:
+    # A person's edit of the description, or their `refine` label, on a plan waiting for approval or
+    # approved: the plan is withdrawn and must be approved again (feature 016 FR-006). The bot's own
+    # edits, such as the readiness marker, withdraw nothing.
+    if: >-
+      github.event_name == 'issues' && !endsWith(github.actor, '[bot]') &&
+      github.event.issue.state == 'open' &&
+      (contains(github.event.issue.labels.*.name, 'awaiting-approval') ||
+       contains(github.event.issue.labels.*.name, 'approved')) &&
+      ((github.event.action == 'edited' && github.event.changes.body != null) ||
+       (github.event.action == 'labeled' && github.event.label.name == 'refine'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: approval-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout workflow actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Withdraw the plan from approval
+        id: decide
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          MODE: withdraw
+          TRIGGER: ${{ github.event.action }}
+          ACTOR: ${{ github.actor }}
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          ISSUE_LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          AWAITING_LABEL: "awaiting-approval"
+          APPROVED_LABEL: "approved"
+          IMPLEMENT_LABEL: "implement"
+          REFINE_LABEL: "refine"
+          WORKING_LABEL: "bot-working"
+        run: bash ./.github/actions/router/decide-approval/decide-approval.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.decide.outputs.reason == 'approval-withdrawn' && 'acted' || steps.decide.outcome == 'success' && 'no-action' || 'failed' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.decide.outputs.reason == 'approval-withdrawn' && 'approval-withdrawn' || steps.decide.outcome == 'success' && 'clear-to-proceed' || 'invalid-input' }}
+          subject: "#${{ github.event.issue.number }}"
+          detail: "${{ steps.decide.outputs.detail || 'The withdrawal could not be decided; the step log says where it stopped.' }}"
+
   # Runs GitHub-hosted on purpose: its job is to say, in red, that the profile's own runners
   # are not there, which a job queued on those runners can never do. A tier whose labels are
   # all GitHub-hosted names has nothing to check. Organisation runners shared to this
@@ -355,6 +482,7 @@ jobs:
     # never starts -- so the check that would have reported it would be the thing waiting.
     # runners.preflight overrides it for a repository with no GitHub Actions minutes, where a
     # job on GitHub's runner fails every router run (30/11/2026).
+    if: github.event_name != 'schedule' || ((github.event.schedule == '23 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '53 5 * * *' && vars.LOOP_ACTIVITY == 'dormant') || (github.event.schedule == '*/30 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '37 2 * * 1' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '23 4 * * 3' && vars.LOOP_ACTIVITY != 'dormant'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -381,6 +509,7 @@ jobs:
 
   # Public repositories must check repository permission before an event can start a model.
   authorize:
+    if: github.event_name != 'schedule' || ((github.event.schedule == '23 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '53 5 * * *' && vars.LOOP_ACTIVITY == 'dormant') || (github.event.schedule == '*/30 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '37 2 * * 1' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '23 4 * * 3' && vars.LOOP_ACTIVITY != 'dormant'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -388,6 +517,7 @@ jobs:
     outputs:
       trusted: ${{ steps.check.outputs.trusted }}
       is_outside_collaborator: ${{ steps.check.outputs.is_outside_collaborator }}
+      permission: ${{ steps.check.outputs.permission }}
     steps:
       - name: Check out the actions this job uses
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -417,6 +547,7 @@ jobs:
   # which sent them to GitHub-hosted runners whatever the profile said -- including for the
   # organisation whose three runner tiers are all its own fleet (FR-070).
   classify:
+    if: github.event_name != 'schedule' || ((github.event.schedule == '23 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '53 5 * * *' && vars.LOOP_ACTIVITY == 'dormant') || (github.event.schedule == '*/30 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '37 2 * * 1' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '23 4 * * 3' && vars.LOOP_ACTIVITY != 'dormant'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -428,7 +559,7 @@ jobs:
       # (feature 015 FR-011).
       issues: read
     outputs:
-      route: ${{ steps.route.outputs.route }}
+      route: ${{ steps.budget.outputs.spent == 'true' && 'none' || steps.route.outputs.route }}
       audit-changed: ${{ steps.audit-changed.outputs.changed }}
       issue-number: ${{ steps.route.outputs.issue-number }}
       pr-number: ${{ steps.route.outputs.pr-number }}
@@ -450,6 +581,37 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Mint a token that may write the activity state
+        # Quiet repositories (feature 015 FR-036, contracts/activity-state.md): work by anyone but
+        # the loop's own bot wakes a quiet or dormant repository before the event is handled as
+        # usual. Only then, so an active repository pays nothing; the belt's wind-down keeps an
+        # active repository's time fresh while work is in flight.
+        id: wake-token
+        if: >-
+          (vars.LOOP_ACTIVITY == 'quiet' || vars.LOOP_ACTIVITY == 'dormant') &&
+          github.actor != 'agenticfactorylabs-loop[bot]' &&
+          (github.event_name == 'issues' || github.event_name == 'issue_comment' ||
+           github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment' ||
+           github.event_name == 'pull_request_target' || github.event_name == 'workflow_run')
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-actions-variables: write
+      - name: Wake a quiet or dormant repository
+        # A failure is a warning: the event is still handled, and the next one tries again.
+        if: steps.wake-token.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.wake-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          ACTOR: ${{ github.actor }}
+          ACTIVITY: ${{ vars.LOOP_ACTIVITY }}
+          ACTIVE_AT: ${{ vars.LOOP_ACTIVE_AT }}
+          SUBJECT: ${{ github.event.issue.number && format('#{0}', github.event.issue.number) || github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || '-' }}
+        run: bash ./.github/actions/belt/activity/wake.sh
       # Scheduled runs are inert until `software-factory doctor --forge --arm` passes and sets the
       # repository variable LOOP_ARMED (001 T193, decision D17): a repository whose App, secrets
       # or settings are not there yet spent its schedules failing at the App token, 147 runs on
@@ -461,6 +623,30 @@ jobs:
         uses: ./.github/actions/router/classify-route
         with:
           token: ${{ github.token }}
+      - name: Hold a route whose weekly budget is spent
+        # A route whose weekly budget is spent starts nothing until the next ISO week (feature
+        # 015 FR-011): the spend tally the belt keeps is read and the route becomes none, so no
+        # call job runs. Every dispatch the belt and the clocks make comes back through here.
+        # The job reads issues for it: the tally is on the loop's state issue.
+        id: budget
+        if: steps.route.outputs.route != '' && steps.route.outputs.route != 'none'
+        env:
+          ROUTE: ${{ steps.route.outputs.route }}
+          BUDGETS_JSON: '{"triage":{"credits":100000}}'
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+        run: bash ./.github/actions/router/check-budget/check-budget.sh
+      - name: Record the budget hold
+        # In place of the routing line below, which a held route skips (budgets.recordIf).
+        if: always() && steps.budget.outputs.spent == 'true'
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: no-action
+          reason: budget-spent
+          route: ${{ steps.route.outputs.route }}
+          subject: ${{ steps.route.outputs.issue-number && format('#{0}', steps.route.outputs.issue-number) || steps.route.outputs.pr-number && format('#{0}', steps.route.outputs.pr-number) || '-' }}
+          detail: ${{ steps.budget.outputs.detail }}
       # Which implement lane this issue queues in: `branching.concurrentImplements` lanes. A
       # concurrency group cannot say "at most N", but N groups can. The lane the issue holds,
       # else the lowest free one, else the issue number modulo the count, to queue (incident
@@ -490,7 +676,7 @@ jobs:
       # A member's new issue is routed to triage but call-triage declines it (it starts when labelled):
       # the detail says so, or the line read as a triage run that never came (T032, 13/12/2026).
       - name: Record the outcome
-        if: always()
+        if: always() && steps.budget.outputs.spent != 'true'
         uses: ./.github/actions/outcome/record-outcome
         with:
           outcome: ${{ steps.route.outcome == 'skipped' && 'no-action' || steps.route.outputs.route == 'none' && 'no-action' || 'acted' }}
@@ -602,9 +788,57 @@ jobs:
       BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
 
+  # An issue opened by someone without write access is closed when it is opened, with a fixed
+  # comment, and no agent runs on it (feature 016 FR-007; on by default, JC 14/12/2026). Outside the
+  # triage route's region: it must close the issue whichever routes are installed. The issue's
+  # author is the actor of an `opened` event, so the authorize job's permission is the author's,
+  # never a later editor's. The plain workflow token writes, so neither write starts a run.
+  close-outsider-issue:
+    needs: [authorize]
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'opened'
+      && needs.authorize.outputs.trusted != 'true'
+      && (needs.authorize.outputs.permission == 'read' || needs.authorize.outputs.permission == 'none')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the actions this job uses
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/forge/close-issue
+            .github/actions/outcome/record-outcome
+      - name: Close the issue
+        id: close
+        uses: ./.github/actions/forge/close-issue
+        with:
+          token: ${{ github.token }}
+          issue-number: ${{ github.event.issue.number }}
+          body: |
+            This repository accepts issues only from people with write access to it, so this issue was closed without being worked on, and no agent ran on it.
+
+            If it should be worked on, ask a maintainer to open it as their own.
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.close.outcome == 'success' && 'acted' || 'failed' }}
+          reason: ${{ steps.close.outcome == 'success' && 'outsider-closed' || 'outsider-close-failed' }}
+          route: triage
+          subject: ${{ format('#{0}', github.event.issue.number) }}
+          detail: "${{ steps.close.outcome == 'success' && format('{0} cannot write to this repository, so their issue was closed when it was opened and no agent ran on it.', github.actor) || 'Closing the outsider''s issue failed; the step log says which write.' }}"
+
   dispatch-triage:
     needs: [classify, authorize]
-    if: needs.classify.outputs.route == 'triage' && needs.authorize.outputs.is_outside_collaborator == 'true'
+    # Under the outsider close, an outsider's new issue is closed above and never triaged; their
+    # comment on a maintainer's issue is governed as before (feature 016, spec edge cases).
+    if: >-
+      needs.classify.outputs.route == 'triage' && needs.authorize.outputs.is_outside_collaborator == 'true'
+      && !(github.event_name == 'issues' && github.event.action == 'opened')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -786,6 +1020,43 @@ jobs:
     uses: ./.github/workflows/agent-docs-audit.lock.yml
     concurrency:
       group: docs-audit
+      cancel-in-progress: false
+    permissions: write-all
+    with:
+      trigger-kind: ${{ needs.classify.outputs.trigger-kind }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
+      BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
+
+  call-loop-audit:
+    # The loop-health audit (feature 015 FR-019 to FR-022). write-all for the same reason as the
+    # documentation audit: a called worker's jobs may ask for no more than its caller grants. The
+    # worker is read-all and never acts on a run (constitution III, I-81); it writes only reports
+    # and comments, through its conclude job.
+    needs: classify
+    if: needs.classify.outputs.route == 'loop-audit'
+    uses: ./.github/workflows/agent-loop-audit.lock.yml
+    concurrency:
+      group: loop-audit
+      cancel-in-progress: false
+    permissions: write-all
+    with:
+      trigger-kind: ${{ needs.classify.outputs.trigger-kind }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BOT_APP_ID: ${{ secrets.BOT_APP_ID }}
+      BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
+
+  call-learn-rules:
+    # The repeated-findings pass (feature 016 FR-022 to FR-025). write-all because a called
+    # worker's jobs may ask for no more than its caller grants; the agent is read-all, and only its
+    # conclude job writes: a branch and a pull request a person must merge.
+    needs: classify
+    if: needs.classify.outputs.route == 'learn-rules'
+    uses: ./.github/workflows/agent-learn-rules.lock.yml
+    concurrency:
+      group: learn-rules
       cancel-in-progress: false
     permissions: write-all
     with:
@@ -1243,6 +1514,7 @@ jobs:
   nudge-belt:
     needs: classify
     if: always() && needs.classify.outputs.route != 'belt' && vars.LOOP_ARMED == 'true'
+      && (github.event_name != 'schedule' || ((github.event.schedule == '23 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '53 5 * * *' && vars.LOOP_ACTIVITY == 'dormant') || (github.event.schedule == '*/30 * * * *' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '37 2 * * 1' && vars.LOOP_ACTIVITY != 'dormant') || (github.event.schedule == '23 4 * * 3' && vars.LOOP_ACTIVITY != 'dormant')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -1452,6 +1724,38 @@ jobs:
           stale-audit-label: "stale-audit"
           title: "Loop digest"
           notify: ""
+      - name: Count the week's spend per route
+        # The spend tally (feature 015 FR-009): the agent runs since the last pass, priced from the
+        # installed price table and added per route for the ISO week, on the loop's state issue.
+        # The router's budget check reads it. A failure is a warning, never the belt's.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          PRICES_JSON: '{"claude-opus-5":[{"from":"2026-12-11","currency":"USD","input":5,"output":25,"cacheRead":0.5,"cacheWrite":6.25,"source":"https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"}],"claude-opus-5-5":[{"from":"2026-12-11","currency":"USD","input":4,"output":20,"cacheRead":0.2,"cacheWrite":5,"source":"https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"}],"claude-sonnet-5":[{"from":"2026-12-11","currency":"USD","input":2,"output":10,"cacheRead":0.2,"cacheWrite":2.5,"source":"https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"}],"claude-sonnet-5-5":[{"from":"2026-12-11","currency":"USD","input":2,"output":10,"cacheRead":0.1,"cacheWrite":2.5,"source":"https://platform.claude.com/docs/en/about-claude/pricing, read 11/12/2026 (base input, output, cache hit, 5-minute cache write)"}]}'
+          BUDGETS_JSON: '{"triage":{"credits":100000}}'
+        run: bash ./.github/actions/belt/spend-tally/tally.sh
+      - name: Wind an idle repository down
+        # Quiet repositories (feature 015 FR-034): one read says whether anything is in flight;
+        # with nothing, the repository goes quiet after quietAfterHours and dormant after
+        # dormantAfterDays, and its clocks slow down and stop. It writes only on change, and a
+        # failure is a warning, never the belt's.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          ACTIVITY: ${{ vars.LOOP_ACTIVITY }}
+          ACTIVE_AT: ${{ vars.LOOP_ACTIVE_AT }}
+          QUIET_AFTER_HOURS: "24"
+          DORMANT_AFTER_DAYS: "7"
+          IN_FLIGHT_LABELS: "triage,refine,implement,merge-gate,bot-working,pr-pending,workstream-held"
+          STAGE_BRANCHES: "dev,test,main"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGED_STAGE_LABEL: "merged-{stage}"
+        run: bash ./.github/actions/belt/activity/decide.sh
       - name: Record the outcome
         if: always()
         uses: ./.github/actions/outcome/record-outcome
@@ -1474,6 +1778,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
     steps:
       - name: Check out the starter script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1483,6 +1788,9 @@ jobs:
             .github/actions/audit/start-docs-audit
             .github/actions/lib/router-dispatch
             .github/actions/outcome/record-outcome
+            .github/actions/router/check-budget
+            .github/actions/lib/loop-state
+            .github/actions/lib/markers
       - name: Create bot token
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -1499,6 +1807,8 @@ jobs:
           EVERY_DAYS: "1"
           # The label the documentation audit's conclude job puts on its report.
           REPORT_LABEL: "docs-audit"
+          BUDGETS_JSON: '{"triage":{"credits":100000}}'
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
         run: bash ./.github/actions/audit/start-docs-audit/start-docs-audit.sh
       - name: Record the outcome
         if: always()
@@ -1508,6 +1818,91 @@ jobs:
           reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.start.outcome == 'success' && steps.start.outputs.reason || 'dispatch-refused' }}
           route: docs-audit
           detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.start.outputs.reason == 'dispatched' && 'Started the documentation audit; no report or audit within docsAudit.everyDays.' || steps.start.outputs.reason == 'docs-audit-not-due' && 'The documentation audit is not due yet.' || steps.start.outputs.reason == 'budget-spent' && 'The documentation audit is due and its weekly budget is spent; it resumes next week.' || 'Could not start the documentation audit; the next belt will try again.' }}"
+
+  dispatch-loop-audit:
+    # The loop-health audit's trigger (feature 015 FR-019 to FR-021, FR-027), a section of the
+    # belt. The collector reads the loop's own history with no model and fingerprints every
+    # problem; what it saw is kept on the loop's state issue, and the audit's agent starts only
+    # for a new failure, a recurrence past loopAudit.recurAt or an alarm, one at a time, outside
+    # the cooldown, under the open-report cap and within the week's budget. Reads only: it never
+    # re-runs, cancels or relabels anything (constitution III, I-81).
+    needs: classify
+    if: needs.classify.outputs.route == 'belt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out the collector and the starter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/audit/collect-loop-health
+            .github/actions/audit/start-loop-audit
+            .github/actions/router/check-budget
+            .github/actions/lib/loop-state
+            .github/actions/lib/markers
+            .github/actions/lib/router-dispatch
+            .github/actions/outcome/record-outcome
+      - name: Create bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Read the loop's state
+        id: state
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          STATE_FILE: ${{ runner.temp }}/loop-state.md
+        run: bash ./.github/actions/lib/loop-state/read-state.sh
+      - name: Collect the loop's health
+        id: collect
+        uses: ./.github/actions/audit/collect-loop-health
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          bot-login: "agenticfactorylabs-loop[bot]"
+          window-hours: "24"
+          max-runs: "30"
+          recur-at: "3"
+          review-label: "review"
+          work-labels: "triage refine implement"
+          working-label: "bot-working"
+          merged-stage-label: "merged-{stage}"
+          stage-branches: "dev,test,main"
+          health-label: "loop-health"
+          state-file: ${{ runner.temp }}/loop-state.md
+          output-path: ${{ runner.temp }}/loop-health.json
+      - name: Start the loop-health audit if the history warrants it
+        id: start
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BOT_LOGIN: "agenticfactorylabs-loop[bot]"
+          # The default branch, as every dispatch in this file (FR-025).
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          FACTS: ${{ runner.temp }}/loop-health.json
+          SEEN_FILE: ${{ steps.collect.outputs.seen-file }}
+          STATE_FILE: ${{ runner.temp }}/loop-state.md
+          COOLDOWN_HOURS: "6"
+          MAX_OPEN_REPORTS: "2"
+          HEALTH_LABEL: "loop-health"
+          # The week's budget (feature 015 FR-011), read through the router's own check.
+          BUDGETS_JSON: '{"triage":{"credits":100000}}'
+        run: bash ./.github/actions/audit/start-loop-audit/start-loop-audit.sh
+      - name: Record the outcome
+        if: always()
+        uses: ./.github/actions/outcome/record-outcome
+        with:
+          outcome: ${{ steps.app-token.outcome == 'failure' && 'failed' || steps.start.outcome == 'success' && steps.start.outputs.outcome || 'failed' }}
+          reason: ${{ steps.app-token.outcome == 'failure' && 'credential-refused' || steps.start.outcome == 'success' && steps.start.outputs.reason || steps.collect.outcome != 'success' && 'loop-health-incomplete' || 'dispatch-refused' }}
+          route: loop-audit
+          detail: "${{ steps.app-token.outcome == 'failure' && 'The App token step failed: the App is not installed on this repository, or its ID or private-key secret is missing or wrong, so nothing after it ran.' || steps.start.outputs.reason == 'dispatched' && format('Started the loop-health audit: {0}.', steps.collect.outputs.why) || steps.start.outputs.reason == 'loop-audit-not-warranted' && 'Nothing new, recurring or alarming in the loop''s history.' || steps.start.outputs.reason == 'loop-audit-cooling' && 'A loop-health audit ran or is running inside the cooldown.' || steps.start.outputs.reason == 'loop-audit-backpressure' && 'Too many loop-health reports are open; a person closes one first.' || steps.start.outputs.reason == 'budget-spent' && 'The loop-health audit has spent its weekly budget.' || steps.start.outputs.reason == 'loop-health-incomplete' && 'The loop''s history could not be read in full, so no audit starts on it.' || 'Could not collect the loop''s health or start the audit; the next belt will try again.' }}"
 
   # Named `promote`, not `call-promote`: that prefix belongs to jobs that call a worker with
   # an agent inside it, and the metrics collector matches on it. This job runs no model at
