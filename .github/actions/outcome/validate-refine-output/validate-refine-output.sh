@@ -46,7 +46,11 @@ jq -r --arg marker "$marker" --arg prefix "$comment_prefix" --arg issue "$issue_
         .type == "add_comment" and
         (.item_number == null or (.item_number | tostring) == $issue)
       ) or
-      .type == "create_issue");
+      .type == "create_issue" or
+      # The gh-aw noop says why nothing else was needed and changes nothing, so it may stand beside
+      # any outcome: questions with a noop were thrown away as no outcome, and the run retried as
+      # an outage, though the questions were posted (an eval run, 15/12/2026).
+      .type == "noop");
 
   # A comment that names no issue goes to the triggering one, as an update that names none
   # does: the first questions on a served repository arrived with item_number null and were thrown away
